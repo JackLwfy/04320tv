@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { curatedLiveSource } from './curated-live';
+import { curatedLiveChannels, curatedLiveSource, defaultLiveChannelUrls, isCuratedLiveSource } from './curated-live';
 import { getEnvLiveSources } from './env-live-sources';
 import { parseM3u } from './m3u-parser';
 import { settingsFromEnv, settingsToEnv } from './admin-config';
@@ -37,9 +37,45 @@ describe('curated live channels', () => {
     expect((await (await status(new Request('https://example.com/api/status'))).json()).defaultLiveSources).toHaveLength(2);
   });
 
-  it('ships a nonempty, unique HTTPS playlist compatible with the existing parser', () => {
+  it('ships exactly the approved five Chinese channels and two international channels', () => {
+    expect(curatedLiveChannels.map(c => c.name)).toEqual([
+      '兰州新闻综合', '广州综合', '白城新闻综合', '荆门新闻综合', '哈尔滨新闻综合',
+      'CGTN 新闻（英语）', 'CGTN 纪录（英语）',
+    ]);
+    expect(curatedLiveChannels.map(c => c.group)).toEqual([
+      '地方台', '地方台', '地方台', '地方台', '地方台', '国际', '国际',
+    ]);
+    expect(defaultLiveChannelUrls).toEqual([
+      'https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8',
+      'https://tencentplaybusiness.gztv.com/live/zonghes.m3u8',
+      'https://stream2.jlntv.cn/baicheng1/sd/live.m3u8',
+    ]);
+    expect(curatedLiveChannels.map(c => c.url)).toEqual([
+      ...defaultLiveChannelUrls,
+      'https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036',
+      'https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594',
+      'https://english-livebkali.cgtn.com/live/encgtn.m3u8',
+      'https://english-livebkali.cgtn.com/live/doccgtn.m3u8',
+    ]);
+    expect(new Set(curatedLiveChannels.map(c => c.url)).size).toBe(7);
+    expect(curatedLiveChannels.every(c => !c.logo)).toBe(true);
+  });
+
+  it('only recognizes the two exact built-in playlist identifiers', () => {
+    expect(isCuratedLiveSource(curatedLiveSource.url)).toBe(true);
+    expect(isCuratedLiveSource('https://04320.com/live/curated.m3u')).toBe(true);
+    for (const url of [
+      'https://example.com/live/curated.m3u',
+      'http://04320.com/live/curated.m3u',
+      'https://04320.com/live/curated.m3u?custom=1',
+      `${curatedLiveSource.url}/other`,
+    ]) expect(isCuratedLiveSource(url)).toBe(false);
+  });
+
+  it('keeps the public M3U export identical to the bundled catalogue', () => {
     const channels = parseM3u(readFileSync('public/live/curated.m3u', 'utf8'));
-    expect(channels.length).toBeGreaterThanOrEqual(3);
+    expect(channels).toEqual(curatedLiveChannels);
+    expect(channels).toHaveLength(7);
     expect(new Set(channels.map(c => c.tvgId)).size).toBe(channels.length);
     for (const channel of channels) {
       expect(channel.url).toMatch(/^https:\/\//);

@@ -1,0 +1,51 @@
+[
+  {
+    "id": "LanzhouComprehensiveNewsChannel.cn@SD",
+    "tvgId": "LanzhouComprehensiveNewsChannel.cn@SD",
+    "name": "兰州新闻综合",
+    "group": "地方台",
+    "url": "https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8"
+  },
+  {
+    "id": "GuangzhouTV.cn@SD",
+    "tvgId": "GuangzhouTV.cn@SD",
+    "name": "广州综合",
+    "group": "地方台",
+    "url": "https://tencentplaybusiness.gztv.com/live/zonghes.m3u8"
+  },
+  {
+    "id": "BaichengTV.cn@SD",
+    "tvgId": "BaichengTV.cn@SD",
+    "name": "白城新闻综合",
+    "group": "地方台",
+    "url": "https://stream2.jlntv.cn/baicheng1/sd/live.m3u8"
+  },
+  {
+    "id": "JingmenComprehensiveNewsChannel.cn@SD",
+    "tvgId": "JingmenComprehensiveNewsChannel.cn@SD",
+    "name": "荆门新闻综合",
+    "group": "地方台",
+    "url": "https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036"
+  },
+  {
+    "id": "HarbinComprehensiveNewsChannel.cn@SD",
+    "tvgId": "HarbinComprehensiveNewsChannel.cn@SD",
+    "name": "哈尔滨新闻综合",
+    "group": "地方台",
+    "url": "https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594"
+  },
+  {
+    "id": "CGTN.cn@SD",
+    "tvgId": "CGTN.cn@SD",
+    "name": "CGTN 新闻（英语）",
+    "group": "国际",
+    "url": "https://english-livebkali.cgtn.com/live/encgtn.m3u8"
+  },
+  {
+    "id": "CGTNDocumentary.cn@SD",
+    "tvgId": "CGTNDocumentary.cn@SD",
+    "name": "CGTN 纪录（英语）",
+    "group": "国际",
+    "url": "https://english-livebkali.cgtn.com/live/doccgtn.m3u8"
+  }
+]

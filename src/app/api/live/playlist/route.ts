@@ -4,6 +4,7 @@ import { checkLiveUrlAllowed } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
 import { getLiveCache, setLiveCache } from '@/lib/live-cache';
 import { parseM3u } from '@/lib/m3u-parser';
+import { curatedLiveChannels, curatedLiveSource, isCuratedLiveSource } from '@/lib/curated-live';
 import type { LivePlaylistResponse } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -41,6 +42,20 @@ function toM3uText(playlist: LivePlaylistResponse): string {
   return lines.join('\n');
 }
 
+function playlistResponse(playlist: LivePlaylistResponse, format: string) {
+  if (format === 'm3u') {
+    return new NextResponse(toM3uText(playlist), {
+      headers: {
+        'Content-Type': 'audio/x-mpegurl; charset=utf-8',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+  return NextResponse.json(playlist, {
+    headers: { 'Cache-Control': 'no-store' },
+  });
+}
+
 /**
  * 拉取并解析 M3U 直播订阅。
  * GET /api/live/playlist?url=<m3u>&force=1&format=json|m3u
@@ -56,6 +71,15 @@ export async function GET(req: Request) {
   if (!url) return jsonError('缺少 url 参数', 400);
   const format = sp.get('format') || 'json';
   const force = sp.get('force') === '1';
+
+  // 内置目录已随构建打包；守卫仍先执行，不依赖 DNS、上游或实例缓存。
+  if (isCuratedLiveSource(url)) {
+    return playlistResponse({
+      name: curatedLiveSource.name,
+      channels: curatedLiveChannels,
+      groups: [...new Set(curatedLiveChannels.map(c => c.group).filter((g): g is string => Boolean(g)))],
+    }, format);
+  }
 
   // 直播专用校验：默认拒绝内网，部署者可设 LIVE_ALLOW_PRIVATE=1 放行自建 IPTV
   const verdict = await checkLiveUrlAllowed(url);
@@ -86,16 +110,5 @@ export async function GET(req: Request) {
     setLiveCache(cacheKey(url), playlist, CACHE_TTL_MS, text.length);
   }
 
-  if (format === 'm3u') {
-    return new NextResponse(toM3uText(playlist), {
-      headers: {
-        'Content-Type': 'audio/x-mpegurl; charset=utf-8',
-        'Cache-Control': 'no-store',
-      },
-    });
-  }
-
-  return NextResponse.json(playlist, {
-    headers: { 'Cache-Control': 'no-store' },
-  });
+  return playlistResponse(playlist, format);
 }

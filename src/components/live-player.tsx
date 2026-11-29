@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
 import Hls, { type HlsConfig } from 'hls.js';
 import { Spinner } from './states';
+import { LivePlaybackGuard } from '@/lib/live-playback-guard';
 
 /**
  * 直播播放器：与点播 player-shell 完全独立。
@@ -50,9 +51,14 @@ interface LivePlayerProps {
   /** 上一台/下一台：传入时注册为播放器控制条按钮（全屏内也可操作） */
   onPrevChannel?: () => void;
   onNextChannel?: () => void;
+  onFailure?: (url: string, reason: string) => void;
+  onStarted?: (url: string) => void;
+  /** Built-in streams have been verified direct; custom streams retain proxy fallback. */
+  allowProxyFallback?: boolean;
 }
 
-export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel }: LivePlayerProps) {
+
+export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel, onFailure, onStarted, allowProxyFallback = true }: LivePlayerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const artRef = useRef<any>(null);
@@ -64,6 +70,12 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
   const mpegtsRef = useRef<any>(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
+  const [needsInteraction, setNeedsInteraction] = useState(false);
+  const [muted, setMuted] = useState(true);
+  const mutedRef = useRef(true);
+  const callbacksRef = useRef({ onFailure, onStarted });
+  callbacksRef.current = { onFailure, onStarted };
+  const playRef = useRef<(() => void) | null>(null);
   const [loading, setLoading] = useState(true);
   // 手动重试计数：变化时重建整个播放器实例（比 location.reload() 轻得多）
   const [retryNonce, setRetryNonce] = useState(0);
@@ -98,10 +110,41 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
     setError('');
     setLoading(true);
     setShowPoster(true);
+    setNeedsInteraction(false);
 
     let playbackStarted = false;
     let disposed = false;
     let destroyed = false;
+    let failed = false;
+    let blocked = false;
+    let userPaused = false;
+    const guard = new LivePlaybackGuard(performance.now(), allowProxyFallback ? 15000 : 8000);
+    const fail = (message: string) => {
+      if (disposed || destroyed || failed) return;
+      failed = true;
+      setLoading(false);
+      setError(message);
+      cleanupEngines();
+      const video = artRef.current?.video;
+      if (video) {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      }
+      callbacksRef.current.onFailure?.(url, message);
+    };
+    const requestPlay = (video: HTMLVideoElement) => {
+      if (disposed || destroyed || failed) return;
+      userPaused = false;
+      void video.play().catch((error: unknown) => {
+        if (disposed || destroyed || failed) return;
+        if (error instanceof DOMException && error.name === 'NotAllowedError') {
+          blocked = true;
+          setNeedsInteraction(true);
+          setLoading(false);
+        }
+      });
+    };
     /** 原生播放注册的 error 监听清理函数（切台/销毁时调用） */
     let nativeCleanup: (() => void) | null = null;
 
@@ -134,19 +177,19 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       const onError = () => {
         video.removeEventListener('error', onError);
         nativeCleanup = null;
-        if (disposed || destroyed) return;
+        if (disposed || destroyed || failed) return;
         if (allowProxyFallback && !mediaUrl.startsWith(STREAM_PROXY_PREFIX)) {
           showHint('直连失败，改用代理重试...');
           setupNative(video, proxyUrl(url), false, failMessage);
           return;
         }
-        setError(failMessage || '该地址不是可播放的直播流（内容可能是文件或错误提示）');
+        fail(failMessage || '该地址不是可播放的直播流（内容可能是文件或错误提示）');
       };
       video.addEventListener('error', onError);
       nativeCleanup = () => video.removeEventListener('error', onError);
       video.src = mediaUrl;
       video.load();
-      video.play().catch(() => {});
+      requestPlay(video);
     };
 
     /** HLS 直播参数：小缓冲、快速追帧；与点播（大缓冲、进度恢复）刻意区分 */
@@ -180,10 +223,10 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
             showHint('该频道为 H.265 编码，当前浏览器可能无法解码，建议用 Edge/Safari');
           }
         }
-        video.play().catch(() => {});
+        requestPlay(video);
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
-        if (disposed || destroyed) return;
+        if (disposed || destroyed || failed) return;
         const httpCode = data.response?.code;
         const codeHint = httpCode ? `（HTTP ${httpCode}）` : '';
         if (!data.fatal) return;
@@ -194,12 +237,12 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
             hls.recoverMediaError();
             return;
           }
-          setError('直播流解码失败，可能该频道编码不受当前浏览器支持，请尝试其他频道');
+          fail('直播流解码失败，可能该频道编码不受当前浏览器支持，请尝试其他频道');
           return;
         }
         if (!playbackStarted) {
           if (
-            stage === 'direct' &&
+            allowProxyFallback && stage === 'direct' &&
             !mediaUrl.startsWith(STREAM_PROXY_PREFIX) &&
             (data.details === 'manifestLoadError' || data.type === Hls.ErrorTypes.NETWORK_ERROR)
           ) {
@@ -210,14 +253,14 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
           }
           // HLS 直连与代理均失败：可能是"无 .m3u8 后缀但内容是 MP4"的源，回退原生播放
           showHint('HLS 解析失败，尝试原生播放...');
-          setupNative(video, url, true, `直播流加载失败${codeHint}，可能该频道已失效，请尝试其他频道`);
+          setupNative(video, url, allowProxyFallback, `直播流加载失败${codeHint}，可能该频道已失效，请尝试其他频道`);
           return;
         }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           // 播放中网络抖动：尝试恢复拉流；连续失败达到阈值则报错退出
           liveNetRetryCount++;
           if (liveNetRetryCount > 5) {
-            setError(`直播流中断${codeHint}，该源可能已失效，请尝试其他频道`);
+            fail(`直播流中断${codeHint}，该源可能已失效，请尝试其他频道`);
             return;
           }
           hls.startLoad();
@@ -236,12 +279,12 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       try {
         Mpegts = (await import('mpegts.js')).default;
       } catch {
-        setError('FLV 播放模块加载失败，请检查网络后重试');
+        fail('FLV 播放模块加载失败，请检查网络后重试');
         return;
       }
-      if (disposed || destroyed) return;
+      if (disposed || destroyed || failed) return;
       if (!Mpegts.getFeatureList().mseLivePlayback) {
-        setError('当前浏览器不支持 FLV 直播播放');
+        fail('当前浏览器不支持 FLV 直播播放');
         return;
       }
       const player = Mpegts.createPlayer(
@@ -262,15 +305,15 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       player.attachMediaElement(video);
       player.load();
       player.on(Mpegts.Events.ERROR, (errType: string) => {
-        if (disposed || destroyed) return;
+        if (disposed || destroyed || failed) return;
         if (!playbackStarted && allowProxyFallback && !mediaUrl.startsWith(STREAM_PROXY_PREFIX)) {
           showHint('直连失败，改用代理重试...');
           void setupFlv(video, proxyUrl(url), false);
           return;
         }
-        setError(`直播流加载失败（${errType}），请尝试其他频道`);
+        fail(`直播流加载失败（${errType}），请尝试其他频道`);
       });
-      player.play().catch(() => {});
+      requestPlay(video);
     };
 
     const engine = engineOf(url);
@@ -306,6 +349,7 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       type: engine === 'flv' ? 'flv' : engine === 'native' ? 'mp4' : 'm3u8',
       volume: 0.9,
       autoplay: true,
+      muted: mutedRef.current,
       // —— 直播态：关闭点播专属能力 ——
       pip: true,
       screenshot: false,
@@ -323,20 +367,30 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       theme: '#2563eb',
       controls,
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
-      moreVideoAttr: { playsInline: true },
+      moreVideoAttr: { playsInline: true, muted: mutedRef.current },
       customType: {
         m3u8: (video: HTMLVideoElement) => {
           setupHls(video, url, 'direct');
         },
         flv: (video: HTMLVideoElement) => {
-          void setupFlv(video, url, true);
+          void setupFlv(video, url, allowProxyFallback);
         },
         mp4: (video: HTMLVideoElement) => {
-          setupNative(video, url, true);
+          setupNative(video, url, allowProxyFallback);
         },
       },
     });
+    // Live engines and our watchdog own bounded recovery. ArtPlayer's built-in
+    // video:error reconnect otherwise reloads a stream after we have stopped it.
+    art.off('video:error');
     artRef.current = art;
+    art.video.muted = mutedRef.current;
+    playRef.current = () => {
+      blocked = false;
+      setNeedsInteraction(false);
+      if (art.video.paused) setLoading(true);
+      requestPlay(art.video);
+    };
     const tracker = metadataRef.current ? attachPlaybackAnalytics(art.video, metadataRef.current) : null;
     analyticsRef.current = tracker;
     art.on('video:loadedmetadata', () => {
@@ -346,14 +400,28 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       } catch { /* 忽略 */ }
     });
     art.on('video:playing', () => {
+      if (disposed || failed) return;
+      if (!playbackStarted) callbacksRef.current.onStarted?.(url);
       playbackStarted = true;
+      blocked = false;
+      userPaused = false;
+      setNeedsInteraction(false);
       setLoading(false);
       setShowPoster(false);
       setError('');
     });
+    art.on('video:volumechange', () => {
+      mutedRef.current = art.video.muted;
+      setMuted(art.video.muted);
+    });
+    art.on('video:play', () => { userPaused = false; });
+    art.on('video:pause', () => {
+      if (!art.video.ended && !failed) userPaused = true;
+    });
+    art.on('video:ended', () => fail('直播已中断，请重新加载或选择其他频道'));
     art.on('video:error', () => {
       // mpegts 走自身 ERROR 事件；这里兜底其它未知错误
-      if (!mpegtsRef.current) setError('视频播放失败，请尝试其他频道');
+      if (!mpegtsRef.current && !hlsRef.current && !nativeCleanup) fail('视频播放失败，请重新加载或选择其他频道');
     });
     art.on('ready', () => {
       // 直播隐藏进度条（ArtPlayer 无原生 isLive 开关）
@@ -363,16 +431,39 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       } catch { /* 忽略 */ }
     });
 
-    // 15s 内未起播则提示
-    const startTimer = setTimeout(() => {
-      if (!playbackStarted && !disposed && !destroyed) {
-        setError('频道加载超时，可能该源已失效，请尝试其他频道');
+    // A rejected autoplay or an intentional pause is not a failed stream.
+    const watchTimer = setInterval(() => {
+      if (disposed || failed) return;
+      const video = art.video;
+      const action = guard.tick({
+        time: video.currentTime,
+        paused: userPaused || (playbackStarted && video.paused),
+        hidden: document.hidden,
+        blocked,
+      }, performance.now());
+      if (action === 'recover') {
+        showHint('连接中断，正在重试…');
+        if (hlsRef.current) hlsRef.current.startLoad(-1);
+        else if (mpegtsRef.current) {
+          mpegtsRef.current.unload();
+          mpegtsRef.current.load();
+        } else video.load();
+        requestPlay(video);
+      } else if (action === 'fail') {
+        fail(playbackStarted ? '直播持续卡顿，请重新加载或选择其他频道' : '频道加载超时，请重新加载或选择其他频道');
       }
-    }, 15000);
+    }, 500);
+    const resetVisibilityBudget = () => {
+      guard.tick({ time: art.video.currentTime, paused: true, hidden: true, blocked }, performance.now());
+    };
+    document.addEventListener('visibilitychange', resetVisibilityBudget);
+    requestPlay(art.video);
 
     return () => {
       disposed = true;
-      clearTimeout(startTimer);
+      clearInterval(watchTimer);
+      document.removeEventListener('visibilitychange', resetVisibilityBudget);
+      playRef.current = null;
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
       cleanupEngines();
       tracker?.dispose();
@@ -382,11 +473,11 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
       destroyed = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, retryNonce, onPrevChannel, onNextChannel]);
+  }, [url, retryNonce, onPrevChannel, onNextChannel, allowProxyFallback]);
 
   return (
     <div className="relative w-full h-full">
-      <div ref={containerRef} className="w-full h-full" />
+      <div ref={containerRef} className="relative z-0 w-full h-full" />
       {/* 起播前的品牌占位图 */}
       {showPoster && !error && (
         <div
@@ -412,10 +503,29 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
           <span className="text-sm font-medium text-white truncate">{osdTitle}</span>
         </div>
       )}
-      {loading && !error && (
+      {loading && !error && !needsInteraction && (
         <div className="absolute inset-0 flex items-center justify-center bg-black/40 pointer-events-none">
           <Spinner size="lg" tone="onDark" />
         </div>
+      )}
+      {needsInteraction && !error && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60">
+          <p className="text-white text-sm">点击播放，开始观看直播</p>
+          <button className="btn-primary" onClick={() => playRef.current?.()}>播放直播</button>
+        </div>
+      )}
+      {muted && !loading && !error && !needsInteraction && (
+        <button
+          className="absolute bottom-14 right-3 rounded-full bg-black/75 px-4 py-2 text-sm text-white border border-white/30"
+          onClick={() => {
+            const video = artRef.current?.video as HTMLVideoElement | undefined;
+            if (!video) return;
+            video.muted = false;
+            mutedRef.current = false;
+            setMuted(false);
+            playRef.current?.();
+          }}
+        >开启声音</button>
       )}
       {error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">

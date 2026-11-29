@@ -50,6 +50,7 @@ export interface LiveChannelItem extends LiveChannel {
 }
 
 interface ChannelListProps {
+  custom?: boolean;
   channels: LiveChannelItem[];
   groups: string[];
   currentUrl: string;
@@ -69,7 +70,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
   return debounced;
 }
 
-export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilteredChange }: ChannelListProps) {
+export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilteredChange, custom = false }: ChannelListProps) {
   // 精确订阅：避免任何 store 字段变化（尤其测活节流写回）引发本组件重渲染
   const liveFavorites = useAppStore((s) => s.liveFavorites);
   const liveRecent = useAppStore((s) => s.liveRecent);
@@ -112,11 +113,16 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
   const matched = useMemo(() => {
     let list: LiveChannelItem[];
     if (view === 'fav') {
-      list = channels.filter((c) => favSet.has(c.url));
+      list = custom
+        ? liveFavorites.map(url => channels.find(c => c.url === url) || (() => {
+            const recent = liveRecent.find(c => c.url === url);
+            return { ...recent, id: recent?.tvgId || url, url, name: recent?.name || '已收藏频道' };
+          })())
+        : channels.filter((c) => favSet.has(c.url));
     } else if (view === 'recent') {
       // 按最近观看时间倒序
       list = liveRecent
-        .map((r) => channels.find((c) => c.url === r.url))
+        .map((r) => channels.find((c) => c.url === r.url) || (custom ? { ...r, id: r.tvgId || r.url } : undefined))
         .filter((c): c is LiveChannelItem => Boolean(c));
     } else {
       list = channels;
@@ -128,7 +134,7 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
       list = list.filter((c) => matchesKeyword(c, normalizedKeyword));
     }
     return sortChannels(list, sortMode, { recentOrder, probeOf: (url) => probeResults.get(url) });
-  }, [channels, favSet, liveRecent, view, group, normalizedKeyword, sortMode, recentOrder, probeResults]);
+  }, [channels, favSet, liveFavorites, liveRecent, view, group, normalizedKeyword, sortMode, recentOrder, probeResults, custom]);
 
   const filtered = useMemo(
     () =>
@@ -241,7 +247,8 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
       <div className="live-channel-search px-3 py-2 shrink-0 flex items-center gap-1.5">
         <input
           className="input w-full !py-1.5 text-xs"
-          placeholder="搜索频道 / tvg-id / 分组..."
+          placeholder={custom ? "搜索频道 / tvg-id / 分组..." : "搜索频道名称…"}
+          aria-label="搜索频道"
           value={keyword}
           maxLength={60}
           onChange={(e) => setKeyword(e.target.value)}
@@ -255,7 +262,7 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
             }
           }}
         />
-        <Dropdown
+        {custom && <Dropdown
           className="shrink-0 [&>button]:!py-1.5 [&>button]:!px-2 [&>button]:text-xs"
           value={sortMode}
           ariaLabel="排序方式"
@@ -267,11 +274,11 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
             { value: 'probe', label: '可用优先' },
             { value: 'recent', label: '最近看' },
           ]}
-        />
+        />}
       </div>
 
       {/* 测活 + 可用性筛选工具条 */}
-      <div className="live-channel-tools flex items-center gap-1.5 px-3 pb-2 shrink-0 flex-wrap">
+      {custom && <div className="live-channel-tools flex items-center gap-1.5 px-3 pb-2 shrink-0 flex-wrap">
         <button
           className="btn-ghost btn-sm"
           disabled={isProbing || filtered.length === 0}
@@ -339,7 +346,7 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
             </button>
           </>
         )}
-      </div>
+      </div>}
 
       {/* 分组标签条（横向可滑动） */}
       {view === 'all' && groups.length > 0 && (
@@ -399,7 +406,7 @@ export function LiveChannelList({ channels, groups, currentUrl, onSelect, onFilt
                   active={filtered[vi.index].url === currentUrl}
                   cursor={cursor === vi.index}
                   isFav={favSet.has(filtered[vi.index].url)}
-                  probe={probeResults.get(filtered[vi.index].url)}
+                  probe={custom ? probeResults.get(filtered[vi.index].url) : undefined}
                   logo={filtered[vi.index].logo}
                   imageProxyMode={imageProxyMode}
                   customProxy={customImageProxy}

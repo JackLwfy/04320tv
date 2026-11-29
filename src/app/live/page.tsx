@@ -16,11 +16,17 @@ const LivePlayer = dynamic(() => import('@/components/live-player').then((m) => 
     </div>
   ),
 });
-import { LiveChannelList, type LiveChannelItem } from '@/components/live-channel-list';
+import type { LiveChannelItem } from '@/components/live-channel-list';
+import { CuratedChannelList } from '@/components/curated-channel-list';
+const LiveChannelList = dynamic(() => import('@/components/live-channel-list').then(m => m.LiveChannelList), {
+  loading: () => <div className="p-4 text-sm text-faint">自定义频道加载中…</div>,
+});
 import { LiveEpgPanel } from '@/components/live-epg-panel';
 import { Spinner } from '@/components/states';
 import { useAuth } from '@/components/auth';
 import { allLiveSources, useAppStore } from '@/lib/store';
+import { curatedLiveChannels, curatedLiveSource, defaultLiveChannelUrls, isCuratedLiveSource } from '@/lib/curated-live';
+import { nextDefaultChannel } from '@/lib/live-default-selection';
 import { cn } from '@/lib/utils';
 import { SmartImage } from '@/components/smart-image';
 import { useFocusTrap } from '@/components/use-focus-trap';
@@ -50,6 +56,25 @@ function LiveContent() {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const { verified } = useAuth();
+  const requestedUrl = searchParams.get('url') || '';
+  const [catalogMode, setCatalogMode] = useState<'curated' | 'custom'>(
+    () => requestedUrl && !curatedLiveChannels.some(c => c.url === requestedUrl) ? 'custom' : 'curated'
+  );
+  const [automaticUrl, setAutomaticUrl] = useState(defaultLiveChannelUrls[0]);
+  const [fallbackNotice, setFallbackNotice] = useState('');
+  const failedDefaults = useRef(new Set<string>());
+  const manualSelectionRef = useRef(Boolean(requestedUrl));
+  const liveRecent = useAppStore((s) => s.liveRecent);
+  useEffect(() => {
+    manualSelectionRef.current = Boolean(requestedUrl);
+    if (!requestedUrl) {
+      failedDefaults.current.clear();
+      setAutomaticUrl(defaultLiveChannelUrls[0]);
+      setFallbackNotice('');
+    }
+  }, [requestedUrl]);
+  // Fetch the player chunk while access/status is resolving, not after the list has loaded.
+  useEffect(() => { void import('@/components/live-player').catch(() => {}); }, []);
   const [copied, setCopied] = useState(false);
   // 移动端频道抽屉开合
   const [listOpen, setListOpen] = useState(false);
@@ -84,25 +109,28 @@ function LiveContent() {
   // 仅聚合已启用的直播源（设置 → 直播源中的勾选状态）
   const sources = useMemo(() => {
     const selected = new Set(liveSelectedUrls);
-    return allLiveSources({ liveEnvSources, liveSubscriptions }).filter((s) => selected.has(s.url));
+    return allLiveSources({ liveEnvSources, liveSubscriptions }).filter((s) => selected.has(s.url) && !isCuratedLiveSource(s.url));
   }, [liveSelectedUrls, liveEnvSources, liveSubscriptions]);
 
-  // 聚合全部直播源的 M3U 解析结果（单源失败不影响整体）
+  const curatedEnabled = liveEnvSources.some(s => isCuratedLiveSource(s.url) && liveSelectedUrls.includes(s.url));
+
+  // 自定义入口打开后才聚合直播源的 M3U 解析结果（单源失败不影响整体）
   const playlistsQuery = useQuery({
     queryKey: ['livePlaylists', sources.map((s) => s.url).join('|')],
     queryFn: async () => {
       const results = await Promise.allSettled(sources.map((s) => api.livePlaylist(s.url)));
       return sources.map((source, i) => ({ source, result: results[i] }));
     },
-    enabled: verified && sources.length > 0,
+    enabled: verified && catalogMode === 'custom' && sources.length > 0,
     staleTime: 10 * 60_000,
   });
 
   const { channels, groups, failedCount } = useMemo(() => {
-    const list: LiveChannelItem[] = [];
+    const list: LiveChannelItem[] = catalogMode === 'curated' && curatedEnabled
+      ? curatedLiveChannels.map(c => ({ ...c, sourceUrl: curatedLiveSource.url })) : [];
     const seen = new Set<string>();
     let failed = 0;
-    for (const { source, result } of playlistsQuery.data ?? []) {
+    for (const { source, result } of catalogMode === 'custom' ? playlistsQuery.data ?? [] : []) {
       if (result.status !== 'fulfilled') {
         failed++;
         continue;
@@ -117,13 +145,15 @@ function LiveContent() {
       (a, b) => a.localeCompare(b, 'zh')
     );
     return { channels: list, groups, failedCount: failed };
-  }, [playlistsQuery.data]);
+  }, [playlistsQuery.data, catalogMode, curatedEnabled]);
 
   // 当前频道：优先取列表内完整对象（含台标），否则由 URL 参数重建
-  const currentUrl = searchParams.get('url') || '';
-  const currentChannel = useMemo(() => {
-    const found = channels.find((c) => c.url === currentUrl);
-    if (found) return found;
+  const currentUrl = requestedUrl || (curatedEnabled ? automaticUrl : '');
+  const currentChannel = useMemo<LiveChannelItem | undefined>(() => {
+    const found = curatedLiveChannels.find(c => c.url === currentUrl) || channels.find((c) => c.url === currentUrl);
+    const recent = liveRecent.find(c => c.url === currentUrl);
+    if (!found && recent) return { ...recent, id: recent.tvgId || recent.url } as LiveChannelItem;
+    if (found) return { ...found, sourceUrl: isCuratedLiveSource((found as LiveChannelItem).sourceUrl || '') || curatedLiveChannels.some(c => c.url === found.url) ? curatedLiveSource.url : (found as LiveChannelItem).sourceUrl };
     if (!currentUrl) return undefined;
     return {
       id: searchParams.get('tvgId') || currentUrl,
@@ -133,7 +163,7 @@ function LiveContent() {
       tvgId: searchParams.get('tvgId') || undefined,
       epg: searchParams.get('epg') || undefined,
     } as LiveChannelItem;
-  }, [channels, currentUrl, searchParams]);
+  }, [channels, currentUrl, searchParams, liveRecent]);
 
   useEffect(() => {
     setLogoFailed(false);
@@ -144,6 +174,8 @@ function LiveContent() {
 
   const selectChannel = useCallback(
     (c: LiveChannelItem) => {
+      manualSelectionRef.current = true;
+      setFallbackNotice('');
       const cur = currentChannelRef.current;
       if (cur && cur.url !== c.url) lastChannelRef.current = cur;
       const sp = new URLSearchParams({ url: c.url, name: c.name });
@@ -165,6 +197,29 @@ function LiveContent() {
     [router]
   );
 
+  const handlePlaybackFailure = useCallback((failedUrl: string) => {
+    if (manualSelectionRef.current || requestedUrl || failedUrl !== currentChannelRef.current?.url) return;
+    if (failedDefaults.current.has(failedUrl)) return;
+    failedDefaults.current.add(failedUrl);
+    const next = nextDefaultChannel(true, curatedEnabled ? defaultLiveChannelUrls : [], failedDefaults.current);
+    if (next) {
+      const name = curatedLiveChannels.find(c => c.url === next)?.name;
+      setFallbackNotice(`当前频道暂不可用，正在尝试${name}`);
+      setAutomaticUrl(next);
+    } else {
+      setFallbackNotice('默认候选频道暂不可用，请选择其他频道或重新加载。');
+    }
+  }, [requestedUrl, curatedEnabled]);
+
+  const handlePlaybackStarted = useCallback((playingUrl: string) => {
+    const channel = currentChannelRef.current;
+    if (!channel || channel.url !== playingUrl) return;
+    useAppStore.getState().addLiveRecent(channel);
+    if (!manualSelectionRef.current && failedDefaults.current.size > 0) {
+      setFallbackNotice(`已改播${channel.name}`);
+    }
+  }, []);
+
   const handleFilteredChange = useCallback((list: LiveChannelItem[]) => {
     filteredRef.current = list;
   }, []);
@@ -174,7 +229,7 @@ function LiveContent() {
     (delta: 1 | -1) => {
       const list = filteredRef.current;
       if (list.length === 0) return;
-      const nowUrl = new URLSearchParams(window.location.search).get('url') || '';
+      const nowUrl = currentChannelRef.current?.url || '';
       const idx = list.findIndex((c) => c.url === nowUrl);
       const next =
         idx === -1 ? (delta === 1 ? 0 : list.length - 1) : (idx + delta + list.length) % list.length;
@@ -236,6 +291,8 @@ function LiveContent() {
     );
   }
 
+  const currentSource = isCuratedLiveSource(currentChannel?.sourceUrl || '')
+    ? curatedLiveSource : sources.find(s => s.url === currentChannel?.sourceUrl);
   const logo = currentChannel?.logo;
   const isFavorite = currentChannel ? liveFavorites.includes(currentChannel.url) : false;
 
@@ -243,6 +300,15 @@ function LiveContent() {
     <div className="min-h-screen flex flex-col">
       <Header showSearch />
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4">
+        <div className="mb-3 flex items-center gap-2" aria-label="直播目录">
+          {(['curated', 'custom'] as const).map(mode => (
+            <button key={mode} aria-pressed={catalogMode === mode}
+              className={cn('rounded-full px-4 py-2 text-sm transition-colors', catalogMode === mode ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content')}
+              onClick={() => setCatalogMode(mode)}>
+              {mode === 'curated' ? '精选直播' : '自定义源'}
+            </button>
+          ))}
+        </div>
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
           {/* 主栏：播放器 + 信息条 + 节目单 */}
           <div className="min-w-0">
@@ -251,7 +317,10 @@ function LiveContent() {
                 <LivePlayer
                   url={currentUrl}
                   title={currentChannel?.name || '直播'}
-                  analytics={{ media: 'live', sourceKey: sources.find((s) => s.url === currentChannel?.sourceUrl)?.key || 'custom-live', sourceName: sources.find((s) => s.url === currentChannel?.sourceUrl)?.name || '自定义直播', sourceOrigin: liveEnvSources.some((s) => s.url === currentChannel?.sourceUrl) ? 'site' : 'custom', vodId: currentChannel?.tvgId || currentChannel?.name || 'unknown', title: currentChannel?.name || '直播', episode: 0 }}
+                  analytics={{ media: 'live', sourceKey: currentSource?.key || 'custom-live', sourceName: currentSource?.name || '自定义直播', sourceOrigin: liveEnvSources.some((s) => s.url === currentChannel?.sourceUrl) ? 'site' : 'custom', vodId: currentChannel?.tvgId || currentChannel?.name || 'unknown', title: currentChannel?.name || '直播', episode: 0 }}
+                  allowProxyFallback={!curatedLiveChannels.some(c => c.url === currentUrl)}
+                  onFailure={handlePlaybackFailure}
+                  onStarted={handlePlaybackStarted}
                   onPrevChannel={goPrevChannel}
                   onNextChannel={goNextChannel}
                 />
@@ -259,20 +328,17 @@ function LiveContent() {
                 <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-black">
                   <span className="live-dot" />
                   <p className="px-4 text-center text-white/60 text-sm">
-                    {sources.length === 0
-                      ? liveEnvSources.length + liveSubscriptions.length > 0
-                        ? '所有直播源均已停用，请在设置中勾选启用'
-                        : '请先在设置中添加直播源（M3U 订阅）'
-                      : playlistsQuery.isLoading
-                        ? '频道列表加载中...'
-                        : (<>
-                            <span className="lg:hidden">点击下方“频道”选择一个频道开始观看</span>
-                            <span className="hidden lg:inline">从右侧选择一个频道开始观看</span>
-                          </>)}
+                    {catalogMode === 'curated'
+                      ? '精选直播已停用，可在设置中启用或打开自定义源。'
+                      : sources.length === 0
+                        ? '暂无已启用的自定义源，可在设置中添加。'
+                        : playlistsQuery.isLoading ? '频道列表加载中…' : '请选择频道开始观看'}
                   </p>
                 </div>
               )}
             </div>
+
+            {fallbackNotice && <p role="status" className="mt-3 rounded-lg bg-chip px-3 py-2 text-sm text-muted">{fallbackNotice}</p>}
 
             {/* 移动端频道入口：紧邻播放器，与视频同宽 */}
             {channels.length > 0 && (
@@ -319,7 +385,7 @@ function LiveContent() {
                       <span className="tag bg-chip text-faint shrink-0">{currentChannel.group}</span>
                     )}
                   </div>
-                  <p className="text-xs text-faint truncate mt-0.5">{currentChannel.url}</p>
+                  {catalogMode === 'custom' && <p className="text-xs text-faint truncate mt-0.5">{currentChannel.url}</p>}
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -395,6 +461,7 @@ function LiveContent() {
                       />
                     </svg>
                   </button>
+                  {catalogMode === 'custom' && (
                   <button
                     className="rounded-md p-2 text-muted hover:text-accent hover:bg-hover transition-colors"
                     aria-label="复制播放地址"
@@ -420,12 +487,13 @@ function LiveContent() {
                       </svg>
                     )}
                   </button>
+                  )}
                 </div>
               </div>
             )}
 
             {/* 节目单 */}
-            {currentChannel && (
+            {currentChannel?.epg && currentChannel.tvgId && (
               <section className="bg-surface-raised border border-line rounded-lg p-3 mt-3">
                 <h2 className="text-sm font-semibold text-content mb-2.5">节目单</h2>
                 <LiveEpgPanel epgUrl={currentChannel.epg} tvgId={currentChannel.tvgId} />
@@ -471,12 +539,17 @@ function LiveContent() {
               </button>
             </div>
             <div className="flex-1 min-h-0 flex flex-col">
-              {playlistsQuery.isLoading && channels.length === 0 ? (
+              {catalogMode === 'custom' && playlistsQuery.isLoading && channels.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center">
                   <Spinner size="lg" />
                 </div>
+              ) : catalogMode === 'curated' ? (
+                <CuratedChannelList channels={channels} groups={groups} currentUrl={currentUrl}
+                  onSelect={handleSelect} onFilteredChange={handleFilteredChange} />
               ) : (
                 <LiveChannelList
+                  key={catalogMode}
+                  custom={catalogMode === 'custom'}
                   channels={channels}
                   groups={groups}
                   currentUrl={currentUrl}
@@ -484,7 +557,7 @@ function LiveContent() {
                   onFilteredChange={handleFilteredChange}
                 />
               )}
-              {(failedCount > 0 || sources.length === 0) && (
+              {catalogMode === 'custom' && (failedCount > 0 || sources.length === 0) && (
                 <p className="text-[10px] text-faint px-3 py-1.5 border-t border-line shrink-0">
                   {sources.length === 0
                     ? liveEnvSources.length + liveSubscriptions.length > 0
