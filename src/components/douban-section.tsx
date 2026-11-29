@@ -10,22 +10,30 @@ import type { DoubanItem } from '@/lib/types';
 import { DoubanCard } from './video-card';
 import { Icon } from './icon';
 import { useAuth } from './auth';
+import { useSettingsReady } from './settings-ready';
 
 const MOVIE_TAGS = ['热门', '最新', '经典', '豆瓣高分', '冷门佳片', '华语', '欧美', '韩国', '日本', '动画'];
 const TV_TAGS = ['热门', '美剧', '英剧', '韩剧', '日剧', '国产剧', '港剧', '日本动画', '综艺', '纪录片'];
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-/** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
+/** 周榜常驻首页；个人设置只控制补充推荐，避免恢复设置时替换周榜。 */
 type RecommendProps = { onPick: (title: string) => void; onContinue: () => void };
 
 export function RecommendSection({ onPick, onContinue }: RecommendProps) {
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
   const recommendSource = useAppStore((s) => s.recommendSource);
+  const ready = useSettingsReady();
 
-  if (!doubanEnabled) return null;
-  if (recommendSource === 'bangumi') return <BangumiView onPick={onPick} onContinue={onContinue} />;
-  if (recommendSource === 'hot-list') return <HotListView onPick={onPick} onContinue={onContinue} />;
-  return <DoubanView onPick={onPick} onContinue={onContinue} />;
+  return <>
+    <HotListView onPick={onPick} onContinue={onContinue} />
+    {ready && doubanEnabled && recommendSource !== 'hot-list' && (
+      <div className="cinema-supplemental-recommendations">
+        {recommendSource === 'bangumi'
+          ? <BangumiView onPick={onPick} onContinue={onContinue} />
+          : <DoubanView onPick={onPick} onContinue={onContinue} />}
+      </div>
+    )}
+  </>;
 }
 
 /**
@@ -89,7 +97,7 @@ function DoubanView({ onPick, onContinue }: RecommendProps) {
       ) : (
         <div className="cinema-recommend-grid">
           {items.map((item) => (
-            <TrackedRecommendation key={item.id} item={item} onPick={onPick} />
+            <TrackedRecommendation key={item.id} item={item} onPick={onPick} source="douban" />
           ))}
         </div>
       )}
@@ -134,7 +142,7 @@ function BangumiView({ onPick, onContinue }: RecommendProps) {
       ) : (
         <div className="cinema-recommend-grid">
           {items.map((item) => (
-            <TrackedRecommendation key={item.id} item={item} onPick={onPick} />
+            <TrackedRecommendation key={item.id} item={item} onPick={onPick} source="bangumi" />
           ))}
         </div>
       )}
@@ -163,27 +171,26 @@ function HotListView({ onPick, onContinue }: RecommendProps) {
   const items = query.data?.items ?? [];
 
   return (
-    <section aria-label="影视榜单推荐">
-      <RecommendHeading title={listId === 'douban_movie_weekly' ? '本周电影榜' : HOT_LISTS.find((l) => l.id === listId)?.label || '影视热榜'} subtitle="榜单推荐" onContinue={onContinue} onRefresh={() => void query.refetch()} refreshing={query.isFetching}>
-      <div className="cinema-filter-row cinema-inline-filters">
+    <section aria-label="影视榜单推荐" className="cinema-weekly-ranking">
+      <RecommendHeading title={listId === 'douban_movie_weekly' ? '本周电影榜' : HOT_LISTS.find((l) => l.id === listId)?.label || '影视热榜'} subtitle="榜单推荐" onContinue={onContinue} onRefresh={() => void query.refetch()} refreshing={query.isFetching} />
+      <div className="cinema-filter-row cinema-ranking-filters" role="group" aria-label="选择榜单">
         {HOT_LISTS.map((l) => (
           <ChipButton key={l.id} active={listId === l.id} onClick={() => setListId(l.id)}>
             {l.label}
           </ChipButton>
         ))}
       </div>
-      </RecommendHeading>
 
       {query.isError ? (
-        <p className="text-center text-sm text-faint py-8">推荐内容加载失败，可稍后重试或在设置中关闭</p>
+        <p className="text-center text-sm text-faint py-8">榜单加载失败，可点击刷新榜单重试或切换分类</p>
       ) : query.isLoading ? (
         <GridSkeleton />
       ) : items.length === 0 ? (
         <p className="text-center text-sm text-faint py-8">该榜单暂无内容，可刷新重试或切换榜单</p>
       ) : (
         <div className="cinema-recommend-grid">
-          {items.map((item) => (
-            <TrackedRecommendation key={item.id} item={item} onPick={onPick} />
+          {items.map((item, index) => (
+            <TrackedRecommendation key={item.id} item={item} onPick={onPick} source="hot-list" rank={index + 1} />
           ))}
         </div>
       )}
@@ -191,11 +198,10 @@ function HotListView({ onPick, onContinue }: RecommendProps) {
   );
 }
 
-function TrackedRecommendation({ item, onPick }: { item: DoubanItem; onPick: (title: string) => void }) {
+function TrackedRecommendation({ item, onPick, source, rank }: { item: DoubanItem; onPick: (title: string) => void; source: 'douban' | 'bangumi' | 'hot-list'; rank?: number }) {
   const { checked, verified } = useAuth();
   const ref = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
-  const source = useAppStore((s) => s.recommendSource);
   const recommendationId = `${source}:${item.id}`;
   useEffect(() => {
     if (!checked || !verified || !ref.current || !('IntersectionObserver' in window)) return;
@@ -209,7 +215,7 @@ function TrackedRecommendation({ item, onPick }: { item: DoubanItem; onPick: (ti
     observer.observe(ref.current);
     return () => observer.disconnect();
   }, [checked, verified, recommendationId, item.title]);
-  return <div ref={ref}><DoubanCard item={item} onClick={() => { setAnalyticsAttribution({ recommendationId, searchId: undefined }); trackAnalytics({ type: 'recommendation_click', recommendationId, title: item.title }); onPick(item.title); }} /></div>;
+  return <div ref={ref}><DoubanCard item={item} rank={rank} onClick={() => { setAnalyticsAttribution({ recommendationId, searchId: undefined }); trackAnalytics({ type: 'recommendation_click', recommendationId, title: item.title }); onPick(item.title); }} /></div>;
 }
 
 function GridSkeleton() {

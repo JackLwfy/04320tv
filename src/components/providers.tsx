@@ -11,6 +11,7 @@ import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
 import { usePathname } from 'next/navigation';
+import { SettingsReadyContext } from './settings-ready';
 
 export function Providers({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -20,6 +21,7 @@ export function Providers({ children }: { children: ReactNode }) {
 }
 
 function SiteProviders({ children }: { children: ReactNode }) {
+  const [settingsReady, setSettingsReady] = useState(false);
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -49,7 +51,8 @@ function SiteProviders({ children }: { children: ReactNode }) {
         // 登录成功后由 AuthProvider 再调一次 applyEnvPresets 补齐（函数幂等）
         if (d) return applyEnvPresets(d);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setSettingsReady(true));
   }, [queryClient]);
 
   return (
@@ -59,7 +62,9 @@ function SiteProviders({ children }: { children: ReactNode }) {
           {/* 全站常驻：下载事件监听（enqueueDownload）依赖它存在——
               挂在 Header 里会让 /watch 等不渲染 Header 的页面派发的事件凭空丢失 */}
           <GlobalDownloadManager />
-          <AuthProvider><Suspense><AnalyticsTracker /></Suspense>{children}</AuthProvider>
+          <SettingsReadyContext.Provider value={settingsReady}>
+            <AuthProvider><Suspense><AnalyticsTracker /></Suspense>{children}</AuthProvider>
+          </SettingsReadyContext.Provider>
         </ToastProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -263,7 +263,7 @@ export function VideoCard({ item, onClick }: { item: SearchResultItem; onClick: 
 }
 
 /** 豆瓣推荐卡片（无来源徽章，点击直接搜索） */
-export function DoubanCard({ item, onClick }: { item: { title: string; cover: string; rating?: string }; onClick: () => void }) {
+export function DoubanCard({ item, onClick, rank }: { item: { title: string; cover: string; rating?: string }; onClick: () => void; rank?: number }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [imgFailed, setImgFailed] = useState(false);
@@ -290,8 +290,13 @@ export function DoubanCard({ item, onClick }: { item: { title: string; cover: st
           <span className="cinema-poster-empty"><span>{item.title}</span><small>暂无海报</small></span>
         )}
       </span>
-      <span className="cinema-poster-title" title={item.title}>{item.title}</span>
-      {item.rating && <span className="cinema-poster-rating">评分 {item.rating}</span>}
+      <span className={rank ? 'cinema-ranked-caption' : undefined}>
+        {rank && <span className="cinema-poster-rank" aria-label={`榜单第 ${rank} 名`}>{String(rank).padStart(2, '0')}</span>}
+        <span className="min-w-0 block">
+          <span className="cinema-poster-title" title={item.title}>{item.title}</span>
+          {item.rating && <span className="cinema-poster-rating">评分 {item.rating}</span>}
+        </span>
+      </span>
     </button>
   );
 }

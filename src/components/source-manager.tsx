@@ -706,19 +706,19 @@ function HomePanel() {
           onChange={(v) => store.updateSettings({ yellowFilter: v })}
         />
         <ToggleRow
-          label="首页推荐"
-          description="在首页展示推荐内容"
+          label="补充推荐"
+          description="在首页周榜下方展示豆瓣或新番推荐；周榜由站点总开关控制"
           checked={store.doubanEnabled}
           onChange={(v) => store.updateSettings({ doubanEnabled: v })}
         />
         <SelectRow
-          label="推荐数据源"
+          label="补充推荐来源"
           value={store.recommendSource}
           onChange={(v) => store.updateSettings({ recommendSource: v as 'douban' | 'bangumi' | 'hot-list' })}
           options={[
             { value: 'douban', label: '豆瓣', hint: '热门电影与剧集' },
             { value: 'bangumi', label: 'Bangumi', hint: '每日新番放送（免 key）' },
-            { value: 'hot-list', label: '影视榜单', hint: '豆瓣周榜 / 百度热播' },
+            { value: 'hot-list', label: '仅影视榜单', hint: '不显示额外推荐' },
           ]}
         />
       </div>
