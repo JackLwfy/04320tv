@@ -58,7 +58,7 @@ function doubanImageUrl(url: string | undefined): URL | undefined {
   } catch { /* 相对路径及其他图床不做豆瓣特例处理 */ }
 }
 
-/** 手机双列用豆瓣原生 300px 海报，桌面保留 540px；不改写任意图床或自定义模板。 */
+/** 手机双列用豆瓣原生 270px 海报，桌面保留 540px；不改写任意图床或自定义模板。 */
 export function compactPosterUrl(url: string | undefined): string | undefined {
   const parsed = doubanImageUrl(url);
   if (!parsed || !parsed.pathname.startsWith('/view/photo/m_ratio_poster/public/')) return undefined;
