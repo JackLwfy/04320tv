@@ -108,6 +108,7 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
   useEffect(() => {
     if (!containerRef.current || !url) return;
     setError('');
+    setHint('');
     setLoading(true);
     setShowPoster(true);
     setNeedsInteraction(false);
