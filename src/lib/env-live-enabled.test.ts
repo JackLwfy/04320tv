@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isLiveEnabled } from './env-live-enabled';
 import { guardRequest } from './api-guard';
@@ -16,7 +17,11 @@ describe('LIVE_ENABLED', () => {
   it.each([undefined, '', 'true', '1'])('默认或开启值 %s 保留直播', (value) => {
     vi.stubEnv('LIVE_ENABLED', value);
     expect(isLiveEnabled()).toBe(true);
-    expect(LiveLayout({ children: 'live content' })).toBe('live content');
+    const html = renderToStaticMarkup(LiveLayout({ children: 'live content' }));
+    expect(html).toContain('live content');
+    expect(html).toContain('href="/api/status"');
+    expect(html).toContain('as="fetch"');
+    expect(html.match(/href="\/api\/status"/g)).toHaveLength(1);
   });
 
   it.each(['false', '0', ' FALSE '])('关闭值 %s 拦截直播页面', (value) => {
