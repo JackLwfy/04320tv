@@ -231,6 +231,17 @@ export function LivePlayer({ url, title, analytics, onPrevChannel, onNextChannel
         const httpCode = data.response?.code;
         const codeHint = httpCode ? `（HTTP ${httpCode}）` : '';
         if (!data.fatal) return;
+        // 明确拒绝访问不是格式识别错误，不再用原生播放器重复请求同一地址。
+        // 自定义源仍保留既有直连→代理机会；精选源直接交由页面的有界候选兜底。
+        if (httpCode === 401 || httpCode === 403) {
+          if (!playbackStarted && allowProxyFallback && stage === 'direct') {
+            showHint('直连被拒绝，改用代理重试...');
+            setupHls(video, proxyUrl(url), 'proxy');
+          } else {
+            fail(`直播源拒绝访问（HTTP ${httpCode}），请稍后重试或选择其他频道`);
+          }
+          return;
+        }
         // 媒体错误：起播前后统一尝试恢复，次数受限防止无限 recover 循环
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           if (mediaRecoverCount < 2) {

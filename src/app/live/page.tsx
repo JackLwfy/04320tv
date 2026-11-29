@@ -6,16 +6,9 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import { copyToClipboard } from '@/lib/clipboard';
 import { Header } from '@/components/header';
-// 播放器（artplayer + hls.js）按需加载：拆出独立 chunk，不占首屏 First Load JS
+// 直播打开即播放：静态依赖让框架在 HTML 中提前发现播放器资源，避免 hydration 后串行下载。
+import { LivePlayer } from '@/components/live-player';
 import dynamic from 'next/dynamic';
-const LivePlayer = dynamic(() => import('@/components/live-player').then((m) => m.LivePlayer), {
-  ssr: false,
-  loading: () => (
-    <div className="w-full h-full flex items-center justify-center bg-black">
-      <Spinner size="lg" />
-    </div>
-  ),
-});
 import type { LiveChannelItem } from '@/components/live-channel-list';
 import { CuratedChannelList } from '@/components/curated-channel-list';
 const LiveChannelList = dynamic(() => import('@/components/live-channel-list').then(m => m.LiveChannelList), {
@@ -73,8 +66,6 @@ function LiveContent() {
       setFallbackNotice('');
     }
   }, [requestedUrl]);
-  // Fetch the player chunk while access/status is resolving, not after the list has loaded.
-  useEffect(() => { void import('@/components/live-player').catch(() => {}); }, []);
   const [copied, setCopied] = useState(false);
   // 移动端频道抽屉开合
   const [listOpen, setListOpen] = useState(false);
