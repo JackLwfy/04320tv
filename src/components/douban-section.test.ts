@@ -10,7 +10,7 @@ const preferences = vi.hoisted(() => ({
   doubanEnabled: true, recommendSource: 'hot-list', imageProxyMode: 'direct', customImageProxy: '',
 }));
 vi.mock('@/lib/store', () => ({ useAppStore: (selector: (s: typeof preferences) => unknown) => selector(preferences) }));
-beforeEach(() => Object.assign(preferences, { doubanEnabled: true, recommendSource: 'hot-list' }));
+beforeEach(() => Object.assign(preferences, { doubanEnabled: true, recommendSource: 'hot-list', imageProxyMode: 'direct', customImageProxy: '' }));
 
 function renderRecommendations(items: DoubanItem[], ready = false) {
   const client = new QueryClient();
@@ -53,6 +53,24 @@ describe('cinema recommendations', () => {
       expect(html.match(/aria-pressed=/g)).toHaveLength(6);
       expect(html).not.toContain('cinema-supplemental-recommendations');
     }
+  });
+
+  it('prioritizes only the first two posters and supplies small mobile artwork', () => {
+    const html = renderRecommendations([1, 2, 3].map(id => ({ id: String(id), title: `影片${id}`, cover: `https://img3.doubanio.com/view/photo/m_ratio_poster/public/p${id}.jpg` })));
+    expect(html.match(/loading="eager"/g)).toHaveLength(2);
+    expect(html.match(/fetchPriority="high"/g)).toHaveLength(2);
+    expect(html.match(/loading="lazy"/g)).toHaveLength(1);
+    expect(html.match(/media="\(max-width: 480px\)"/g)).toHaveLength(3);
+    expect(html).toContain('s_ratio_poster');
+    expect(html).toContain('m_ratio_poster');
+  });
+
+  it('preserves custom image proxy templates without mobile URL rewriting', () => {
+    Object.assign(preferences, { imageProxyMode: 'custom', customImageProxy: 'https://custom.example/?url={url}' });
+    const html = renderRecommendations([{ id: '1', title: '自定义代理', cover: 'https://img3.doubanio.com/view/photo/m_ratio_poster/public/p1.jpg' }]);
+    expect(html).toContain('https://custom.example/?url=');
+    expect(html).not.toContain('<source');
+    expect(html).not.toContain('/api/proxy');
   });
 
   it.each([['douban', '发现好电影'], ['bangumi', '新番放送']])('waits for settings before showing supplemental %s recommendations', (source, title) => {

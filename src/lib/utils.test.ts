@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildImageCandidates, buildImageUrl } from './utils';
+import { buildImageCandidates, buildImageUrl, compactPosterUrl } from './utils';
 
 describe('buildImageUrl', () => {
   it('proxy 模式走查询串形式（路径形式会被 EdgeOne 等网关归一化破坏）', () => {
@@ -20,12 +20,12 @@ describe('buildImageUrl', () => {
 describe('buildImageCandidates', () => {
   const DOUBAN = 'https://img3.doubanio.com/view/photo/m/poster.jpg';
 
-  it('direct 模式豆瓣图：直连 → 双镜像 → 内置代理', () => {
+  it('豆瓣图自动经本站加速，避开原站418和公共镜像慢请求', () => {
     expect(buildImageCandidates(DOUBAN, 'direct', '')).toEqual([
-      DOUBAN,
+      '/api/proxy?url=' + encodeURIComponent(DOUBAN),
       'https://img.doubanio.cmliussss.net/view/photo/m/poster.jpg',
       'https://img.doubanio.cmliussss.com/view/photo/m/poster.jpg',
-      '/api/proxy?url=' + encodeURIComponent(DOUBAN),
+      DOUBAN,
     ]);
   });
 
@@ -61,5 +61,21 @@ describe('buildImageCandidates', () => {
   it('custom 模式为单一候选（模板错误显式暴露，不静默回退）', () => {
     expect(buildImageCandidates(DOUBAN, 'custom', 'https://p.example.com/?u=')).toHaveLength(1);
     expect(buildImageCandidates(undefined, 'direct', '')).toEqual([]);
+  });
+
+  it('不把伪造主机名或查询参数里的豆瓣域名当作豆瓣图', () => {
+    for (const url of ['https://img3.doubanio.com.evil.example/a.jpg', 'https://example.com/?url=https://img3.doubanio.com/a.jpg']) {
+      expect(buildImageCandidates(url, 'direct', '')).toEqual([url, '/api/proxy?url=' + encodeURIComponent(url)]);
+      expect(compactPosterUrl(url)).toBeUndefined();
+    }
+  });
+});
+
+describe('compactPosterUrl', () => {
+  it('仅把标准豆瓣海报转成小尺寸，保留文件名和查询串', () => {
+    expect(compactPosterUrl('https://img3.doubanio.com/view/photo/m_ratio_poster/public/p123.jpg?v=1')).toBe('https://img3.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg?v=1');
+  });
+  it('保持非豆瓣、小图和非标准路径不变', () => {
+    for (const url of [undefined, '/poster.jpg', 'https://cdn.example.com/view/photo/m_ratio_poster/public/a.jpg', 'https://img3.doubanio.com/view/photo/s_ratio_poster/public/p123.jpg', 'https://img3.doubanio.com/other/a.jpg']) expect(compactPosterUrl(url)).toBeUndefined();
   });
 });

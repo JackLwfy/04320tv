@@ -639,7 +639,7 @@ function ImagePanel() {
   const store = useAppStore();
   const mode = store.imageProxyMode;
   const description: Record<'direct' | 'proxy' | 'custom', string> = {
-    direct: '原站直连；豆瓣封面自动换公共镜像，仍失败回退内置代理。最省服务器流量',
+    direct: '普通图床直连；豆瓣封面优先经本站加速，失败或加载过慢时尝试公共镜像',
     proxy: '封面优先经本站服务器转发并伪装来源，失败自动回退公共镜像/直连。最稳定，消耗服务器流量',
     custom: '使用你填写的模板转发封面图',
   };
@@ -653,7 +653,7 @@ function ImagePanel() {
           description={description[mode]}
           onChange={(v) => store.updateSettings({ imageProxyMode: v as 'direct' | 'proxy' | 'custom' })}
           options={[
-            { value: 'direct', label: '直连优先', hint: '最省服务器流量' },
+            { value: 'direct', label: '智能直连', hint: '豆瓣自动加速' },
             { value: 'proxy', label: '内置代理', hint: '最稳定' },
             { value: 'custom', label: '自定义', hint: '自建转发模板' },
           ]}

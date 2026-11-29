@@ -109,7 +109,7 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   if (!response) {
     return new NextResponse(
       `代理请求失败: ${lastError instanceof Error ? lastError.message : '未知错误'}`,
-      { status: 502 }
+      { status: 502, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 
@@ -141,7 +141,11 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   // 图片基本不变：长缓存交给浏览器与边缘 CDN（分片 / key 仍保守 1 小时）
   outHeaders.set(
     'Cache-Control',
-    contentType.startsWith('image/') ? 'public, max-age=2592000' : 'public, max-age=3600'
+    !response.ok && response.status !== 304
+      ? 'no-store'
+      : contentType.startsWith('image/')
+        ? 'public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=86400'
+        : 'public, max-age=3600'
   );
   outHeaders.set('Access-Control-Allow-Origin', '*');
 

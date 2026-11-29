@@ -296,8 +296,8 @@ export const useAppStore = create<AppState>()(
       recommendSource: 'hot-list',
       recommendSourceTouched: false,
       autoplayNext: siteSettings.defaultAutoplay,
-      // 直连优先：豆瓣封面有公共镜像 + 内置代理两级兜底（见 buildImageCandidates），
-      // 默认省服务器流量；老用户保持已持久化的选择不受影响。
+      // 普通图床直连，豆瓣自动优先本站代理（见 buildImageCandidates）。
+      // 保留旧偏好值和自定义代理模板。
       // 部署者可用 DEFAULT_IMAGE_MODE=proxy 下发内置代理优先（最稳定，吃服务器流量）
       imageProxyMode: 'direct',
       imageProxyModeTouched: false,

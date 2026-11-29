@@ -283,6 +283,9 @@ export function DoubanCard({ item, onClick, rank }: { item: { title: string; cov
             mode={imageProxyMode}
             customProxy={customImageProxy}
             alt={item.title}
+              compactOnMobile
+              loading={rank && rank <= 2 ? 'eager' : 'lazy'}
+              fetchPriority={rank && rank <= 2 ? 'high' : 'auto'}
             className="w-full h-full object-cover"
             onExhausted={() => setImgFailed(true)}
           />

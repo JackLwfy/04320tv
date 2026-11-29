@@ -31,7 +31,7 @@ export function formatDisableTtl(ms: number): string {
 
 /**
  * 封面图加载地址：direct 直连 / proxy 内置代理 / custom 自定义模板（{url} 占位符或直接拼接）。
- * 默认 proxy（内置代理），规避豆瓣防盗链与部分采集站图床直连失败。
+ * 此函数保留显式模式语义；豆瓣自动加速及降级顺序由 buildImageCandidates 决定。
  * 代理走查询串形式（/api/proxy?url=…）：路径里的 %2F 会被 EdgeOne 等网关
  * 在路由匹配前解码成 /，查询串不受影响，全平台行为一致。
  */
@@ -50,15 +50,23 @@ export function buildImageUrl(
   return url;
 }
 
-/**
- * 封面图降级候选链，各模式首选地址失败后由 SmartImage 按序回退（onError 逐级尝试）：
- * - direct 模式：原站直连 → cmliussss 公共镜像（腾讯 / 阿里，仅豆瓣图）→ 内置代理。
- *   doubanio 反爬对外域与空 Referer 分别返回 403 / 418，纯前端无法绕过；
- *   公共镜像实测直连可用，置于自家代理之前以节省服务器流量。
- * - proxy 模式：内置代理 → 公共镜像（仅豆瓣图）→ 原站直连。
- *   代理是全站封面的公共依赖，不能单点——代理故障时自动落到直连/镜像。
- * - custom 模式为单一地址：模板错误应显式暴露，不被静默回退掩盖。
- */
+function doubanImageUrl(url: string | undefined): URL | undefined {
+  if (!url) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (/^https?:$/.test(parsed.protocol) && /^img\d+\.doubanio\.com$/i.test(parsed.hostname)) return parsed;
+  } catch { /* 相对路径及其他图床不做豆瓣特例处理 */ }
+}
+
+/** 手机双列用豆瓣原生 300px 海报，桌面保留 540px；不改写任意图床或自定义模板。 */
+export function compactPosterUrl(url: string | undefined): string | undefined {
+  const parsed = doubanImageUrl(url);
+  if (!parsed || !parsed.pathname.startsWith('/view/photo/m_ratio_poster/public/')) return undefined;
+  parsed.pathname = parsed.pathname.replace('/m_ratio_poster/', '/s_ratio_poster/');
+  return parsed.href;
+}
+
+/** 豆瓣优先同源代理以避开 418 与慢镜像；其他图床保留所选模式，自定义模板不变。 */
 export function buildImageCandidates(
   url: string | undefined,
   mode: 'direct' | 'proxy' | 'custom',
@@ -66,16 +74,18 @@ export function buildImageCandidates(
 ): string[] {
   const built = buildImageUrl(url, mode, customTemplate);
   if (!built || !url) return [];
-  const mirrors = url.includes('doubanio.com')
-    ? [
-        url.replace(/img\d+\.doubanio\.com/g, 'img.doubanio.cmliussss.net'),
-        url.replace(/img\d+\.doubanio\.com/g, 'img.doubanio.cmliussss.com'),
-      ]
+  if (mode === 'custom') return [built];
+  const douban = doubanImageUrl(url);
+  const mirrors = douban
+    ? ['img.doubanio.cmliussss.net', 'img.doubanio.cmliussss.com'].map(host => {
+        const mirror = new URL(douban.href);
+        mirror.hostname = host;
+        return mirror.href;
+      })
     : [];
-  if (mode === 'proxy') {
-    return [...new Set([built, ...mirrors, url])];
+  if (mode === 'proxy' || douban) {
+    return [...new Set([`/api/proxy?url=${encodeURIComponent(url)}`, ...mirrors, url])];
   }
-  if (mode !== 'direct') return [built];
   return [...new Set([built, ...mirrors, `/api/proxy?url=${encodeURIComponent(url)}`])];
 }
 
