@@ -239,6 +239,13 @@ export async function handleLiveStreamRequest(req: Request, targetUrl: string): 
   outHeaders.set('Cache-Control', 'no-store, no-transform');
   outHeaders.set('X-Accel-Buffering', 'no');
 
+  // 有限、未压缩的分片保留长度，避免运行时截断后仍被当作完整的 200。
+  // fetch 会自动解压；有 Content-Encoding 时不能沿用压缩前的长度。
+  const contentLength = response.headers.get('content-length');
+  if (contentLength && /^\d+$/.test(contentLength) && !response.headers.get('content-encoding')) {
+    outHeaders.set('Content-Length', contentLength);
+  }
+
   return new NextResponse(response.body, {
     status: response.status,
     headers: outHeaders,
