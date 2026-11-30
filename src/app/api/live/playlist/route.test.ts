@@ -37,7 +37,7 @@ describe('bundled live playlist', () => {
     },
   );
 
-  it('exports the same seven channels as M3U without fetching', async () => {
+  it('exports the same curated channels as M3U without fetching', async () => {
     const response = await GET(request(curatedLiveSource.url, 'm3u'));
     expect(response.status).toBe(200);
     expect(response.headers.get('content-type')).toContain('audio/x-mpegurl');

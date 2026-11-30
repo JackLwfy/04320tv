@@ -37,27 +37,31 @@ describe('curated live channels', () => {
     expect((await (await status(new Request('https://example.com/api/status'))).json()).defaultLiveSources).toHaveLength(2);
   });
 
-  it('ships exactly the approved five Chinese channels and two international channels', () => {
+  it('keeps the original default channels and includes the verified domestic additions', () => {
     expect(curatedLiveChannels.map(c => c.name)).toEqual([
       '兰州新闻综合', '广州综合', '白城新闻综合', '荆门新闻综合', '哈尔滨新闻综合',
+      '长兴新闻综合', '西宁新闻综合', '苏州 4K', '东莞新闻综合', '剑阁综合',
+      '广元综合', '广德新闻综合', '怀仁综合',
       'CGTN 新闻（英语）', 'CGTN 纪录（英语）',
     ]);
     expect(curatedLiveChannels.map(c => c.group)).toEqual([
-      '地方台', '地方台', '地方台', '地方台', '地方台', '国际', '国际',
+      ...Array(13).fill('地方台'), '国际', '国际',
     ]);
     expect(defaultLiveChannelUrls).toEqual([
       'https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8',
       'https://tencentplaybusiness.gztv.com/live/zonghes.m3u8',
       'https://stream2.jlntv.cn/baicheng1/sd/live.m3u8',
     ]);
-    expect(curatedLiveChannels.map(c => c.url)).toEqual([
+    expect(curatedLiveChannels.slice(0, 5).map(c => c.url)).toEqual([
       ...defaultLiveChannelUrls,
       'https://stream.jmtv.com.cn/xwzh/sd/live.m3u8?_upt=341f4b8e1791883036',
       'https://stream.hrbtv.net/xwzh/playlist.m3u8?_upt=ef41dd531755913594',
+    ]);
+    expect(curatedLiveChannels.slice(-2).map(c => c.url)).toEqual([
       'https://english-livebkali.cgtn.com/live/encgtn.m3u8',
       'https://english-livebkali.cgtn.com/live/doccgtn.m3u8',
     ]);
-    expect(new Set(curatedLiveChannels.map(c => c.url)).size).toBe(7);
+    expect(new Set(curatedLiveChannels.map(c => c.url)).size).toBe(curatedLiveChannels.length);
     expect(curatedLiveChannels.every(c => !c.logo)).toBe(true);
   });
 
@@ -75,7 +79,7 @@ describe('curated live channels', () => {
   it('keeps the public M3U export identical to the bundled catalogue', () => {
     const channels = parseM3u(readFileSync('public/live/curated.m3u', 'utf8'));
     expect(channels).toEqual(curatedLiveChannels);
-    expect(channels).toHaveLength(7);
+    expect(channels).toHaveLength(15);
     expect(new Set(channels.map(c => c.tvgId)).size).toBe(channels.length);
     for (const channel of channels) {
       expect(channel.url).toMatch(/^https:\/\//);
