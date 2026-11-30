@@ -42,10 +42,11 @@ describe('curated live channels', () => {
       '兰州新闻综合', '广州综合', '白城新闻综合', '荆门新闻综合', '哈尔滨新闻综合',
       '长兴新闻综合', '西宁新闻综合', '苏州 4K', '东莞新闻综合', '剑阁综合',
       '广元综合', '广德新闻综合', '怀仁综合',
+      'CCTV-4 中文国际（欧洲）',
       'CGTN 新闻（英语）', 'CGTN 纪录（英语）',
     ]);
     expect(curatedLiveChannels.map(c => c.group)).toEqual([
-      ...Array(13).fill('地方台'), '国际', '国际',
+      ...Array(13).fill('地方台'), '央视', '国际', '国际',
     ]);
     expect(defaultLiveChannelUrls).toEqual([
       'https://liveplus.lzr.com.cn/xwzh/HD/live.m3u8',
@@ -79,7 +80,7 @@ describe('curated live channels', () => {
   it('keeps the public M3U export identical to the bundled catalogue', () => {
     const channels = parseM3u(readFileSync('public/live/curated.m3u', 'utf8'));
     expect(channels).toEqual(curatedLiveChannels);
-    expect(channels).toHaveLength(15);
+    expect(channels).toHaveLength(16);
     expect(new Set(channels.map(c => c.tvgId)).size).toBe(channels.length);
     for (const channel of channels) {
       expect(channel.url).toMatch(/^https:\/\//);
