@@ -299,6 +299,9 @@ function LiveContent() {
               {mode === 'curated' ? '精选直播' : '自定义源'}
             </button>
           ))}
+          <a href="/live/cctv" className="rounded-full bg-chip px-4 py-2 text-sm text-muted transition-colors hover:text-content focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+            央视官方
+          </a>
         </div>
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
           {/* 主栏：播放器 + 信息条 + 节目单 */}

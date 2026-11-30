@@ -2,6 +2,7 @@
 
 ## 维护方式
 
+- `/live` 的“央视官方”入口打开 `/live/cctv`，列出 CCTV-1 至 CCTV-17 的央视网频道页；点击频道在新窗口前往央视网观看。它是官方页面导航，不把央视网页或视频流嵌入本站播放器，也不加入精选 M3U、默认兜底或收藏列表。CCTV-9、CCTV-14 使用官网实际路径 `cctvjilu`、`cctvchild`。
 - 来源：原始目录来自 [iptv-org/iptv](https://github.com/iptv-org/iptv) / [streams API](https://iptv-org.github.io/api/streams.json)；后续加入经本机验证的论坛公开候选，来源与结果按日期记录。
 - 主目录：`src/lib/curated-live-channels.json`；兼容 M3U：`public/live/curated.m3u`，测试核对两者一致；仅人工维护，不全量同步上游。
 - 默认增加“04320 精选直播”源，保留部署者和访客自行配置的源；同 URL 已在环境配置中出现时尊重原来的 enabled 状态。
