@@ -192,6 +192,8 @@ interface AppState extends AppSettings {
   liveSelectedUrls: string[];
   /** 收藏频道（按流 URL 唯一标识） */
   liveFavorites: string[];
+  savedFilms: { key: string; title: string; href: string }[];
+  toggleSavedFilm: (film: { key: string; title: string; href: string }) => void;
   /** 最近观看频道（上限 20） */
   liveRecent: LiveRecentEntry[];
   /** 测活结果缓存（6 小时有效，跨会话持久化） */
@@ -285,6 +287,12 @@ export const useAppStore = create<AppState>()(
       liveSubscriptions: [],
       liveSelectedUrls: [],
       liveFavorites: [],
+      savedFilms: [],
+      toggleSavedFilm: (film) => set((state) => ({
+        savedFilms: state.savedFilms.some((item) => item.key === film.key)
+          ? state.savedFilms.filter((item) => item.key !== film.key)
+          : [film, ...state.savedFilms],
+      })),
       liveRecent: [],
       liveProbeResults: {},
       sourceHealth: {},
@@ -779,6 +787,7 @@ export const useAppStore = create<AppState>()(
         liveSubscriptions: s.liveSubscriptions,
         liveSelectedUrls: s.liveSelectedUrls,
         liveFavorites: s.liveFavorites,
+        savedFilms: s.savedFilms,
         liveRecent: s.liveRecent,
         sourceHealth: s.sourceHealth,
         envSubsSeen: s.envSubsSeen,

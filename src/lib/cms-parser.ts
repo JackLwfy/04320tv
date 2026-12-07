@@ -94,6 +94,7 @@ export function parseDetail(
     episodes,
     videoInfo: {
       title: str(vod.vod_name),
+      typeId: /^[1-9]\d{0,6}$/.test(String(vod.type_id)) ? String(vod.type_id) : undefined,
       cover: str(vod.vod_pic),
       desc: str(vod.vod_content),
       typeName: str(vod.type_name),

@@ -29,7 +29,11 @@ import {
   upsertHistory,
   db,
 } from '@/lib/db';
-import { cn } from '@/lib/utils';
+import { cn, buildWatchUrl } from '@/lib/utils';
+import { useWatchDiscovery, type WatchCard } from '@/lib/watch-discovery';
+import { SmartImage } from '@/components/smart-image';
+import { siteSettings } from '@/lib/site-settings';
+import './watch.css';
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -74,6 +78,15 @@ function WatchContent() {
 
   const episodes = useMemo(() => detailQuery.data?.episodes ?? [], [detailQuery.data]);
   const videoTitle = titleParam || detailQuery.data?.videoInfo?.title || '未知视频';
+
+  const info = detailQuery.data?.videoInfo;
+  const series = episodes.length > 1 || /(?:电视剧|连续剧|国产剧|港剧|台剧|日剧|韩剧|美剧|英剧|海外剧|欧美剧|香港剧|台湾剧|韩国剧|日本剧|泰国剧)/.test(info?.typeName || '');
+  const { related, companions, issueDate, relatedPending } = useWatchDiscovery({
+    sourceKey, vodId, info, issue: searchParams.get('issue'), enabled: verified && Boolean(source),
+  });
+  const waitingForCards = relatedPending && !detailQuery.isError;
+  const savedKey = JSON.stringify([sourceKey, vodId || directUrl]);
+  const saved = store.savedFilms.some((item) => item.key === savedKey);
 
   // 当前播放地址：优先取剧集列表中的当前集，其次直连 URL 参数
   const currentUrl = useMemo(() => {
@@ -145,7 +158,7 @@ function WatchContent() {
   const autoNextTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (autoNextTimer.current) clearTimeout(autoNextTimer.current);
-  }, []);
+  }, [sourceKey, vodId, currentIndex]);
 
   const handleEnded = useCallback(() => {
     if (vodId) clearProgress(sourceKey, vodId, currentIndex).catch(() => {});
@@ -157,7 +170,7 @@ function WatchContent() {
   // Alt+←/→ 集数切换快捷键
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!e.altKey) return;
+      if (!e.altKey || (e.target instanceof HTMLInputElement)) return;
       if (e.key === 'ArrowLeft' && currentIndex > 0) {
         e.preventDefault();
         goEpisode(currentIndex - 1);
@@ -195,75 +208,73 @@ function WatchContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
-        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center gap-3">
+    <div className="watch-screen">
+      <header className="watch-header">
+        <div className="watch-mast">
           <BackButton />
-          <HomeButton />
-          <div className="min-w-0">
-            <h1 className="text-sm font-medium text-content truncate">{videoTitle}</h1>
-            <p className="text-xs text-faint">
-              {source.name}
-              {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
-            </p>
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            <button
-              className="btn-ghost btn-sm"
-              onClick={() => {
-                if (!currentUrl) return;
-                enqueueDownload({
-                  url: currentUrl,
-                  // 多集才带集数后缀；单集影片（含电影）文件名就是纯标题
-                  title: `${videoTitle}${episodes.length > 1 ? ` 第${currentIndex + 1}集` : ''}`,
-                  format: 'MP4',
-                });
-                // 「已加入下载队列」由 DownloadManager 在真正入队后提示：
-                // 这里先提示的话，用户随后取消保存位置会出现「已加入→已取消」的矛盾
-              }}
-            >
-              下载本集
-            </button>
-            <button className="btn-ghost btn-sm" onClick={() => setSwitchOpen(true)}>
-              切换资源
-            </button>
-          </div>
+          <Link href="/" className="watch-brand" aria-label="回首页">{siteSettings.name}</Link>
+          <details className="watch-saved">
+            <summary>我的片单</summary>
+            <div>{store.savedFilms.length ? store.savedFilms.map((film) => (
+              <Link href={film.href} key={film.key} onClick={(e) => e.currentTarget.closest('details')?.removeAttribute('open')}>{film.title}</Link>
+            )) : <p>收藏的影片会显示在这里</p>}</div>
+          </details>
+          <form action="/" className="watch-search" role="search">
+            <input aria-label="搜索影片" name="s" placeholder="搜索影片" required maxLength={100} />
+            <button aria-label="搜索"><Icon name="search" /></button>
+          </form>
         </div>
       </header>
+      <main className={cn('watch-layout', (series || related.length > 0 || waitingForCards) && 'with-rail')}>
+        <div className="watch-feature">
+          <div className="watch-player">
+            {currentUrl ? (
+              <PlayerShell
+                url={currentUrl}
+                analytics={{ media: 'vod', sourceKey: sourceKey || 'direct', sourceName: source?.name || sourceKey, sourceOrigin: store.envSources.some((s) => s.key === sourceKey) && !store.customAPIs.some((s) => s.key === sourceKey) ? 'site' : 'custom', vodId: String(vodId), title: videoTitle, episode: currentIndex }}
+                title={videoTitle}
+                cover={info?.cover}
+                adFilter={store.adFilter}
+                autoplayNext={series && store.autoplayNext}
+                episodeKey={`${sourceKey}:${vodId}:${currentIndex}`}
+                nextUrl={currentIndex + 1 < episodes.length ? episodes[currentIndex + 1] : undefined}
+                nextEpisodeKey={currentIndex + 1 < episodes.length ? `${sourceKey}:${vodId}:${currentIndex + 1}` : undefined}
+                getRestorePosition={getRestorePosition}
+                onTimeUpdate={handleProgress}
+                onPause={handleProgress}
+                onEnded={handleEnded}
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center">
+                {detailQuery.isLoading ? (
+                  <Spinner size="lg" />
+                ) : (
+                  <p className="text-faint text-sm">
+                    {detailQuery.isError ? '视频加载失败，请尝试其他资源' : '无可用播放地址'}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 py-4">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
-          <div>
-            <div className="aspect-video bg-black rounded-lg overflow-hidden">
-              {currentUrl ? (
-                <PlayerShell
-                  url={currentUrl}
-                  analytics={{ media: 'vod', sourceKey: sourceKey || 'direct', sourceName: source?.name || sourceKey, sourceOrigin: store.envSources.some((s) => s.key === sourceKey) && !store.customAPIs.some((s) => s.key === sourceKey) ? 'site' : 'custom', vodId: String(vodId), title: videoTitle, episode: currentIndex }}
-                  title={videoTitle}
-                  adFilter={store.adFilter}
-                  autoplayNext={store.autoplayNext}
-                  episodeKey={`${sourceKey}:${vodId}:${currentIndex}`}
-                  nextUrl={currentIndex + 1 < episodes.length ? episodes[currentIndex + 1] : undefined}
-                  nextEpisodeKey={currentIndex + 1 < episodes.length ? `${sourceKey}:${vodId}:${currentIndex + 1}` : undefined}
-                  getRestorePosition={getRestorePosition}
-                  onTimeUpdate={handleProgress}
-                  onPause={handleProgress}
-                  onEnded={handleEnded}
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center">
-                  {detailQuery.isLoading ? (
-                    <Spinner size="lg" />
-                  ) : (
-                    <p className="text-faint text-sm">
-                      {detailQuery.isError ? '视频加载失败，请尝试其他资源' : '无可用播放地址'}
-                    </p>
-                  )}
-                </div>
-              )}
+          <div className="watch-caption">
+            <div>
+              <h1>{videoTitle}</h1>
+              {issueDate && <p className="watch-issue-date">选自 {Number(issueDate.slice(5, 7))} 月 {Number(issueDate.slice(8, 10))} 日电影日报</p>}
+              <p className="watch-meta">{[info?.year, info?.area, info?.typeName, source.name].filter(Boolean).join(' · ')}</p>
             </div>
-
-            {/* 操作栏 */}
+            <div className="watch-actions">
+              <button onClick={() => setSwitchOpen(true)}><Icon name="refresh" />换源</button>
+              <button aria-pressed={saved} disabled={!currentUrl || !videoTitle} onClick={() => store.toggleSavedFilm({
+                key: savedKey, title: videoTitle, href: buildWatchUrl({ sourceKey, vodId, index: currentIndex, title: videoTitle,
+                  sourceUrl: source.url, detail: source.detail, episodeUrl: vodId ? undefined : directUrl }),
+              })}><span aria-hidden>{saved ? '★' : '☆'}</span>{saved ? '已收藏' : '收藏'}</button>
+              <button disabled={!currentUrl} onClick={() => enqueueDownload({
+                url: currentUrl, title: videoTitle + (episodes.length > 1 ? ' 第' + (currentIndex + 1) + '集' : ''), format: 'MP4',
+              })}><Icon name="download" />下载</button>
+            </div>
+          </div>
+          {series && (
             <div className="flex flex-wrap items-center gap-2 mt-3">
               <button
                 className="btn-ghost btn-sm"
@@ -289,10 +300,11 @@ function WatchContent() {
                 自动连播
               </label>
             </div>
+          )}
           </div>
 
-          {/* 剧集侧栏 */}
-          <aside className="bg-surface-raised rounded-lg p-3 h-fit">
+          {series && (
+          <aside className="watch-episodes">
             <div className="flex items-center justify-between gap-2 mb-2.5">
               <h2 className="text-sm font-semibold text-content">
                 剧集列表{episodes.length > 0 && `（${episodes.length}）`}
@@ -334,8 +346,14 @@ function WatchContent() {
             <p className="hidden md:block text-[10px] text-faint mt-3 leading-relaxed">
               快捷键：空格 播放/暂停 · ←/→ 快退/快进 5s · ↑/↓ 音量 · F 全屏 · Alt+←/→ 切换集数
             </p>
-          </aside>
-        </div>
+          </aside>)}
+          {companions.length > 0 && <CardList title="本期还推荐" cards={companions} className="watch-issue" />}
+          {waitingForCards && !series && related.length === 0 && (
+            <div className="watch-related watch-placeholder" aria-label="正在加载相关推荐" aria-busy="true">
+              <i /><i /><i />
+            </div>
+          )}
+          {related.length > 0 && <CardList title="相关推荐" cards={related} className={series ? 'watch-related below' : 'watch-related'} />}
       </main>
 
       {switchOpen && (
@@ -356,12 +374,18 @@ function EpisodeButton({ index, active, onClick }: { index: number; active: bool
   const ref = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: 'nearest' });
+    const button = ref.current;
+    const list = button?.parentElement;
+    if (!active || !button || !list) return;
+    const offset = button.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    if (offset < 0) list.scrollTop += offset;
+    else if (offset + button.offsetHeight > list.clientHeight) list.scrollTop += offset + button.offsetHeight - list.clientHeight;
   }, [active]);
 
   return (
     <button
       ref={ref}
+      aria-current={active ? 'true' : undefined}
       className={cn('btn btn-sm !px-1', active ? 'episode-active' : 'btn-ghost')}
       onClick={onClick}
     >
@@ -388,16 +412,20 @@ function BackButton() {
   );
 }
 
-/** 首页按钮：直达首页，避免从外链进入时逐级 back */
-function HomeButton() {
+function CardList({ title, cards, className }: { title: string; cards: WatchCard[]; className: string }) {
+  const mode = useAppStore((state) => state.imageProxyMode);
+  const proxy = useAppStore((state) => state.customImageProxy);
   return (
-    <Link
-      href="/"
-      className="p-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
-      aria-label="回首页"
-      title="回首页"
-    >
-      <Icon name="home" className="w-5 h-5" />
-    </Link>
+    <section className={cn('watch-list', className)} aria-label={title}>
+      <h2>{title}</h2>
+      <div className="watch-cards">{cards.map((card) => (
+        <Link href={card.href} key={card.href} className="watch-card" prefetch={false}>
+          <div className="watch-thumb">
+            <SmartImage url={card.poster} mode={mode} customProxy={proxy} alt="" className="w-full h-full object-cover" />
+          </div>
+          <div><h3>{card.title}</h3>{card.reason && <p>{card.reason}</p>}</div>
+        </Link>
+      ))}</div>
+    </section>
   );
 }

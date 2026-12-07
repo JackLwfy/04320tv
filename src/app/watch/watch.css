@@ -1,0 +1,83 @@
+.watch-screen {
+  --ink: #f3ece2;
+  --quiet: #b5aea5;
+  --copper: #dba275;
+  --line: #373432;
+  color-scheme: dark;
+  min-height: 100vh;
+  background: #111111;
+  color: var(--ink);
+}
+.watch-header { background: #141413; border-bottom: 1px solid var(--line); }
+.watch-mast, .watch-layout { max-width: 1500px; margin-inline: auto; padding-inline: clamp(16px, 3vw, 48px); }
+.watch-mast { display: flex; align-items: center; gap: clamp(12px, 2vw, 32px); min-height: 68px; }
+.watch-brand { color: var(--copper); font: italic 700 clamp(24px, 3vw, 33px)/1 Georgia, serif; letter-spacing: -.035em; }
+.watch-mast > button { color: var(--quiet); }
+.watch-search { display: flex; align-items: center; margin-left: auto; border: 1px solid var(--line); border-radius: 24px; background: #201f1e; }
+.watch-search input { width: clamp(72px, 15vw, 230px); background: transparent; padding: 8px 0 8px 16px; color: var(--ink); }
+.watch-search button { padding: 10px; color: var(--quiet); }
+.watch-saved { position: relative; color: var(--quiet); font-size: 14px; }
+.watch-saved summary { cursor: pointer; padding: 10px 0; }
+.watch-saved > div { position: absolute; z-index: 12; top: 100%; left: 0; width: min(240px, 75vw); max-height: 55vh; overflow-y: auto; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: #252321; box-shadow: 0 6px 25px #0008; }
+.watch-saved a, .watch-saved p { display: block; padding: 10px; }
+.watch-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 28px; padding-block: clamp(18px, 2.6vw, 44px) 56px; }
+.watch-feature { min-width: 0; }
+.watch-player { position: relative; width: 100%; aspect-ratio: 16/9; overflow: hidden; background: #050505; border-radius: 10px; }
+.watch-caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 18px; padding-top: 22px; }
+.watch-caption h1 { margin: 0; font: 650 clamp(30px, 3.4vw, 52px)/1.2 Georgia, 'Noto Serif SC', 'Songti SC', SimSun, serif; overflow-wrap: anywhere; }
+.watch-meta, .watch-issue-date { margin-top: 8px; font-size: 14px; line-height: 1.5; color: var(--quiet); }
+.watch-issue-date { color: var(--copper); }
+.watch-actions { display: flex; align-items: center; gap: 8px; }
+.watch-actions button { display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 42px; padding: 7px 12px; border: 1px solid #51483f; border-radius: 7px; font-size: 14px; }
+.watch-actions svg { width: 16px; height: 16px; }
+.watch-actions span { font-size: 21px; line-height: 1; }
+.watch-actions button[aria-pressed=true] { color: var(--copper); border-color: var(--copper); }
+.watch-actions button:disabled { opacity: .5; }
+.watch-actions button:hover:enabled, .watch-saved a:hover { background: #342a24; }
+.watch-screen :focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.watch-list, .watch-episodes { min-width: 0; }
+.watch-list > h2, .watch-episodes h2 { display: flex; align-items: center; gap: 10px; color: var(--ink); font: 600 24px/1.3 Georgia, 'Noto Serif SC', 'Songti SC', SimSun, serif; }
+.watch-list > h2::before, .watch-episodes h2::before { content: ''; width: 3px; height: .85em; background: var(--copper); }
+.watch-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 10px; margin-top: 16px; }
+.watch-card { display: flex; align-items: center; gap: 14px; padding: 6px; min-width: 0; background: #1e1d1c; border: 1px solid #33312e; border-radius: 9px; }
+.watch-card:hover { border-color: #937254; background: #282420; }
+.watch-thumb { flex: 0 0 33%; max-width: 150px; aspect-ratio: 1.4; overflow: hidden; border-radius: 5px; background: #302c28 url('/player-poster.png') center/cover; }
+.watch-thumb img { object-position: center 32%; }
+.watch-card > div:last-child { min-width: 0; padding-right: 5px; }
+.watch-card h3 { overflow-wrap: anywhere; font-size: clamp(17px, 1.4vw, 22px); font-weight: 650; line-height: 1.35; }
+.watch-card p { color: var(--quiet); font-size: 13px; margin-top: 6px; line-height: 1.5; }
+.watch-episodes { padding: 16px; background: #1d1c1a; border: 1px solid var(--line); border-radius: 10px; }
+.watch-episodes button, .watch-feature .btn-ghost { color: var(--ink); background: #302d2a; border-color: var(--line); }
+.watch-episodes .episode-active { background: #c59067; color: #17120f; }
+.watch-feature label { color: var(--quiet); }
+@media (min-width: 1024px) {
+  .watch-layout.with-rail { grid-template-columns: minmax(0, 2.2fr) minmax(285px, 1fr); }
+  .watch-episodes, .watch-related:not(.below) { grid-column: 2; grid-row: 1; }
+  .watch-related:not(.below) .watch-cards { grid-template-columns: 1fr; }
+  .watch-issue, .watch-related.below { grid-column: 1/-1; }
+}
+@media (max-width: 650px) {
+  .watch-mast { gap: 12px; min-height: 56px; }
+  .watch-search input { width: 68px; padding-left: 10px; font-size: 13px; }
+  .watch-brand { font-size: 24px; }
+  .watch-saved { white-space: nowrap; }
+  .watch-saved > div { left: -65px; }
+  .watch-layout { gap: 22px; padding-top: 0; }
+  .watch-player { width: calc(100% + 32px); margin-inline: -16px; border-radius: 0; }
+  .watch-caption { display: grid; gap: 14px; padding-top: 18px; }
+  .watch-actions button { flex: 1; min-height: 44px; }
+  .watch-list { border-top: 1px solid var(--line); padding-top: 18px; }
+  .watch-list > h2 { font-size: 22px; }
+  .watch-cards { grid-template-columns: 1fr; }
+}
+.watch-play-trigger { pointer-events: auto; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(50px, 5vw, 72px); aspect-ratio: 1; border: 1px solid #fffc; border-radius: 50%; color: white; background: #15120fcc; }
+.watch-play-trigger svg { width: 36%; }
+.watch-placeholder { display: none; }
+@media (min-width: 1024px) {
+  .watch-placeholder { display: grid; gap: 10px; }
+  .watch-placeholder i { display: block; height: clamp(70px, 6vw, 98px); border-radius: 9px; border: 1px solid #272522; background: #1a1918; }
+}
+.watch-poster-art { position: absolute; inset: 0; overflow: hidden; }
+.watch-poster-backdrop, .watch-poster-front { position: absolute; inset: 0; width: 100%; height: 100%; }
+.watch-poster-backdrop { object-fit: cover; transform: scale(1.12); filter: blur(28px) brightness(.44) saturate(.8); }
+.watch-poster-front { object-fit: contain; }

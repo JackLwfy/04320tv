@@ -26,6 +26,8 @@ export interface SearchResultItem {
 }
 
 export interface VideoInfo {
+  /** CMS category identifier, used to find other playable titles from the same source. */
+  typeId?: string;
   title?: string;
   cover?: string;
   desc?: string;

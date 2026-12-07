@@ -1,6 +1,8 @@
 'use client';
 
 import { brandPath } from '@/lib/brand';
+import { SmartImage } from './smart-image';
+import { useAppStore } from '@/lib/store';
 import { attachPlaybackAnalytics, type PlaybackMetadata } from '@/lib/analytics-playback';
 
 import { useEffect, useRef, useState } from 'react';
@@ -30,6 +32,7 @@ interface PlayerShellProps {
   analytics?: PlaybackMetadata;
   url: string;
   title: string;
+  cover?: string;
   adFilter: boolean;
   autoplayNext: boolean;
   /** 剧集标识 `${source}:${vodId}:${episodeIndex}`（片段缓存按集淘汰的分组键） */
@@ -50,6 +53,7 @@ export function PlayerShell({
   analytics,
   url,
   title,
+  cover,
   adFilter,
   autoplayNext,
   episodeKey,
@@ -61,6 +65,8 @@ export function PlayerShell({
   onPause,
   onRequestSwitchSource,
 }: PlayerShellProps) {
+  const imageMode = useAppStore((s) => s.imageProxyMode);
+  const imageProxy = useAppStore((s) => s.customImageProxy);
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const artRef = useRef<any>(null);
@@ -297,7 +303,7 @@ export function PlayerShell({
       playsInline: true,
       airplay: true,
       hotkey: false,
-      theme: '#2563eb',
+      theme: '#dba275',
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
       moreVideoAttr: { crossOrigin: 'anonymous', playsInline: true },
       customType: {
@@ -518,7 +524,18 @@ export function PlayerShell({
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
           }}
-        />
+        >
+          {cover && <div className="watch-poster-art" aria-hidden="true">
+            <SmartImage url={cover} mode={imageMode} customProxy={imageProxy} alt=""
+              loading="eager" className="watch-poster-backdrop" />
+            <SmartImage url={cover} mode={imageMode} customProxy={imageProxy} alt=""
+              loading="eager" className="watch-poster-front" />
+          </div>}
+          <button type="button" aria-label="播放" className="watch-play-trigger"
+            onClick={() => { artRef.current?.play()?.catch(() => {}); }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v18l14-9z" fill="currentColor" /></svg>
+          </button>
+        </div>
       )}
       {error && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">

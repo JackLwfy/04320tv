@@ -1,3 +1,5 @@
+import { preserveWatchIssue } from '@/lib/watch-cards';
+
 export async function GET(req: Request, context: { params: Promise<{ source: string; id: string }> }) {
   const { source, id } = await context.params;
   const index = new URL(req.url).searchParams.get('index') || '0';
@@ -7,5 +9,5 @@ export async function GET(req: Request, context: { params: Promise<{ source: str
   }
   const target = new URL('https://04320.com/watch');
   target.search = new URLSearchParams({ source, id, index: String(Number(index)) }).toString();
-  return new Response(null, { status: 302, headers: { ...headers, Location: target.href } });
+  return new Response(null, { status: 302, headers: { ...headers, Location: preserveWatchIssue(req.url, target).href } });
 }
