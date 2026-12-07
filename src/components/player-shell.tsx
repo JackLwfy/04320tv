@@ -361,6 +361,9 @@ export function PlayerShell({
       // 否则「视频轨挂了、音频轨先播出来」时会清掉遮罩，留下黑屏假死态
       if (mediaHealthyRef.current) setError('');
     });
+    // Replace this instance's built-in retry before adding our listener: it restores option.url
+    // after a delay, which can replace the recovered URL or a newly selected episode.
+    art.off('video:error');
     art.on('video:error', () => {
       mediaHealthyRef.current = false;
       if (!hlsRef.current) {
