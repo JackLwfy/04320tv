@@ -355,6 +355,7 @@ function WatchContent() {
       {switchOpen && (
         <SwitchSourceModal
           currentTitle={videoTitle}
+          currentYear={info?.year}
           currentSourceKey={sourceKey}
           currentVodId={vodId}
           currentIndex={currentIndex}

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
 import type { SourceConfig, SearchResultItem } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
+import { releaseYear, sameReleaseTitle } from '@/lib/same-release';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
 import { Icon } from './icon';
@@ -29,12 +30,14 @@ interface Candidate {
 
 export function SwitchSourceModal({
   currentTitle,
+  currentYear,
   currentSourceKey,
   currentVodId,
   currentIndex,
   onClose,
 }: {
   currentTitle: string;
+  currentYear?: string;
   currentSourceKey: string;
   currentVodId: string;
   currentIndex: number;
@@ -93,30 +96,25 @@ export function SwitchSourceModal({
         const { list } = await api.search(currentTitle, sources, store.yellowFilter, { signal: controller.signal });
         if (cancelled) return;
 
-        // 匹配口径：优先完全同名，其次名称以标题开头（兼容「小偷 HD」「小偷[电影解说]」这类修饰名）。
-        // 都没有则不展示该源——不再兜底取搜索第一条，避免把搜到的其他影片（如搜「小偷」
-        // 命中的《宝贝 小偷与大盗》）误当成换源目标。
-        const title = currentTitle.trim();
-        const matched: Candidate[] = [];
-        for (const s of sources) {
-          const hits = list.filter((r) => r.sourceKey === s.key);
-          const exact =
-            hits.find((r) => (r.name || '').trim() === title) ??
-            hits.find((r) => (r.name || '').trim().startsWith(title));
-          if (exact) matched.push({ source: s, result: exact });
-        }
-
-        // 2) 并发测速（详情接口耗时）并获取集数
+        const year = releaseYear(currentYear);
         setPhase('testing');
-        await Promise.all(
-          matched.map(async (c) => {
-            const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal);
-            if (cancelled) return;
-            c.ok = r.ok;
-            c.ms = r.ms;
-            c.episodes = r.detail?.episodes.length ?? 0;
-          })
-        );
+        const matches = await Promise.all(sources.map(async (source): Promise<Candidate | undefined> => {
+          const hits = list.filter(hit => hit.sourceKey === source.key && sameReleaseTitle(hit.name, currentTitle)
+            && (!year || !releaseYear(hit.year) || releaseYear(hit.year) === year));
+          // Prefer explicit release metadata, then verify the exact ID that the visitor will open.
+          hits.sort((a, b) => Number(Boolean(releaseYear(b.year))) - Number(Boolean(releaseYear(a.year))));
+          for (const hit of hits) {
+            if (controller.signal.aborted) return;
+            const result = await api.detailSpeed(hit.vodId, source, controller.signal);
+            const info = result.detail?.videoInfo;
+            const hitYear = releaseYear(info?.year) || releaseYear(hit.year);
+            if (!info || !sameReleaseTitle(info.title || hit.name, currentTitle) || (year && hitYear !== year)) continue;
+            if (!result.detail?.episodes.length) continue;
+            return { source, result: { ...hit, year: hitYear, area: info.area || hit.area }, ms: result.ms,
+              ok: result.ok, episodes: result.detail.episodes.length };
+          }
+        }));
+        const matched = matches.filter((c): c is Candidate => Boolean(c));
         if (cancelled) return;
         setCandidates(matched);
         setPhase('done');
@@ -135,7 +133,7 @@ export function SwitchSourceModal({
       controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentTitle, store.yellowFilter]);
+  }, [currentTitle, currentYear, store.yellowFilter]);
 
   const sorted = [...candidates].sort((a, b) => {
     const aCurrent = a.source.key === currentSourceKey && String(a.result.vodId) === String(currentVodId);
@@ -250,7 +248,7 @@ export function SwitchSourceModal({
                     <div className="text-xs font-medium text-content truncate" title={c.source.name}>
                       {c.source.name}
                     </div>
-                    <div className="text-xs text-faint mt-0.5">{c.episodes ? `${c.episodes} 集` : '无资源'}</div>
+                    <div className="text-xs text-faint mt-0.5">{[c.result.year, c.result.area, c.episodes && c.episodes > 1 ? `${c.episodes} 集` : '正片'].filter(Boolean).join(' · ')}</div>
                   </div>
                 </button>
               );
