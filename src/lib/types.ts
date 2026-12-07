@@ -48,6 +48,7 @@ export interface VideoDetail {
 }
 
 export interface DoubanItem {
+  rank?: number;
   id: string;
   title: string;
   cover: string;
@@ -80,6 +81,12 @@ export type SearchStreamEvent =
 
 export interface DoubanResponse {
   items: DoubanItem[];
+}
+
+export interface HotListResponse extends DoubanResponse {
+  /** Shanghai observation date; not the chart publisher's issue date. */
+  capturedOn?: string;
+  snapshot?: boolean;
 }
 
 export interface BangumiCalendarDay {

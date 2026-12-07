@@ -1,19 +1,14 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
 import { SmartImage } from '@/components/smart-image';
-import { api } from '@/lib/client-api';
+import { movieChartId, weeklyThumbnail, useHotList } from '@/lib/use-hot-list';
 import { normalizeTitle } from '@/lib/cms-parser';
 import { useAppStore } from '@/lib/store';
 import { compactPosterUrl } from '@/lib/utils';
 
-const chart = 'douban_movie_weekly';
-
 export function WeeklyMovieChart({ currentTitle, below }: { currentTitle: string; below: boolean }) {
-  const panel = useRef<HTMLElement>(null);
-  const [near, setNear] = useState(false);
   const [limit, setLimit] = useState(3);
   const mode = useAppStore(state => state.imageProxyMode);
   const proxy = useAppStore(state => state.customImageProxy);
@@ -26,40 +21,24 @@ export function WeeklyMovieChart({ currentTitle, below }: { currentTitle: string
     return () => desktop.removeEventListener('change', resize);
   }, []);
 
-  useEffect(() => {
-    if (!panel.current || !('IntersectionObserver' in window)) {
-      setNear(true);
-      return;
-    }
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting) {
-        setNear(true);
-        observer.disconnect();
-      }
-    }, { rootMargin: '120px' });
-    observer.observe(panel.current);
-    return () => observer.disconnect();
-  }, []);
-
-  const query = useQuery({
-    queryKey: ['hot-list', chart],
-    queryFn: ({ signal }) => api.hotList(chart, signal),
-    enabled: near, staleTime: 10 * 60_000, retry: false,
-  });
+  const query = useHotList(movieChartId);
   const items = query.data?.items.slice(0, limit) ?? [];
   return (
-    <section ref={panel} className={'watch-weekly watch-related' + (below ? ' below' : '')} aria-label="电影周榜">
-      <header><h2>电影周榜</h2><Link href="/#movie-weekly" prefetch={false}>完整榜单 <span aria-hidden>›</span></Link></header>
+    <section className={'watch-weekly watch-related' + (below ? ' below' : '')} aria-label="电影周榜">
+      <header><div><h2>电影周榜</h2>{query.data?.capturedOn && (query.data.snapshot || query.isError) &&
+        <small className="watch-rank-date">{query.data.capturedOn} 快照</small>}</div>
+        <Link href="/#movie-weekly" prefetch={false}>完整榜单 <span aria-hidden>›</span></Link></header>
       {items.length > 0 ? (
         <ol>{items.map((item, index) => {
           const current = normalizeTitle(item.title) === normalizeTitle(currentTitle);
+          const rating = item.rating && /^\d+$/.test(item.rating) ? item.rating + '.0' : item.rating;
           return <li key={item.id}>
             <Link className="watch-rank-row" href={'/?s=' + encodeURIComponent(item.title)} prefetch={false}>
-              <span className="watch-rank-number">{String(index + 1).padStart(2, '0')}</span>
-              <span className="watch-rank-thumb"><SmartImage url={compactPosterUrl(item.cover) || item.cover}
+              <span className="watch-rank-number">{String(item.rank ?? index + 1).padStart(2, '0')}</span>
+              <span className="watch-rank-thumb"><SmartImage url={weeklyThumbnail(item) || compactPosterUrl(item.cover) || item.cover}
                 mode={mode} customProxy={proxy} alt="" loading="lazy" fetchPriority="low" /></span>
               <span className="watch-rank-title">{item.title}<i aria-hidden>›</i>{current && <small>正在看</small>}</span>
-              {item.rating && <span className="watch-rank-score" aria-label={'评分 ' + item.rating}><b aria-hidden>★</b> {item.rating}</span>}
+              {rating && <span className="watch-rank-score" aria-label={'评分 ' + rating}><b aria-hidden>★</b> {rating}</span>}
             </Link>
           </li>;
         })}</ol>

@@ -76,6 +76,8 @@ export function PlayerShell({
   const [hint, setHint] = useState('');
   // 起播前的品牌占位图（沿用旧版 nomedia 素材），实际开始播放后隐藏
   const [showPoster, setShowPoster] = useState(true);
+  const [failedCover, setFailedCover] = useState('');
+  const usableCover = cover && failedCover !== cover ? cover : '';
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 始终持有最新 props/回调，避免重建播放器
@@ -101,6 +103,7 @@ export function PlayerShell({
   const lastPrefetchEnsureRef = useRef(0);
   // setupHls 可能改走代理形式，video:error 重试要用最近一次的地址
   const currentMediaUrlRef = useRef(url);
+  const nativeResumeRef = useRef(0);
   // 本集的恢复策略实例：跨直连/代理两级重建共享计数
   const recoveryRef = useRef<PlaybackRecovery | null>(null);
   // 自然播完标记，卸载时不回写进度（避免覆盖「已看完」记录）
@@ -140,7 +143,7 @@ export function PlayerShell({
   // 当前集预取（episodeKey 缺省 = 关闭，见 ensure 内部 settings.enabled 判断）
   const ensurePrefetch = (mediaUrl: string, currentTime: number, horizonSeconds?: number) => {
     const p = propsRef.current;
-    if (!p.episodeKey) return;
+    if (!p.episodeKey || !hlsRef.current) return;
     getVideoPrefetcher().ensure({
       m3u8Url: mediaUrl,
       currentTime,
@@ -167,7 +170,20 @@ export function PlayerShell({
    */
   const setupHls = (video: HTMLVideoElement, mediaUrl: string, allowProxyFallback: boolean) => {
     hlsRef.current?.destroy();
+    hlsRef.current = null;
     currentMediaUrlRef.current = mediaUrl;
+    if (!Hls.isSupported()) {
+      if (!video.canPlayType('application/vnd.apple.mpegurl')) {
+        setError('此浏览器无法播放 HLS 视频，请使用支持 HLS 的浏览器');
+        return;
+      }
+      // Native video does not need a CORS-readable media response to play.
+      video.removeAttribute('crossorigin');
+      video.src = mediaUrl;
+      video.load();
+      video.play().catch(() => {});
+      return;
+    }
     const hls = new Hls(buildHlsConfig());
     hlsRef.current = hls;
 
@@ -205,6 +221,14 @@ export function PlayerShell({
     });
 
     hls.on(Hls.Events.ERROR, (_evt, data) => {
+      if (hlsRef.current !== hls) return;
+      const manifestFailed = data.details === 'manifestLoadError' || data.details === 'manifestLoadTimeOut';
+      if (manifestFailed && !allowProxyFallback && (data.response?.code === 404 || data.response?.code === 410)) {
+        hls.stopLoad();
+        recoveryRef.current?.dispose();
+        setError('此片源的播放地址已失效，请换源');
+        return;
+      }
       if (!data.fatal) return;
       const recovery = recoveryRef.current;
       if (!recovery) return;
@@ -225,7 +249,12 @@ export function PlayerShell({
             return;
           }
           showHint(`${decision.reason}（第 ${decision.attempt} 次）...`);
-          recovery.schedule(decision.delayMs, () => hls.startLoad());
+          recovery.schedule(decision.delayMs, () => {
+            if (hlsRef.current !== hls) return;
+            // startLoad() only starts segment loading after a manifest has supplied the levels.
+            if (manifestFailed) hls.loadSource(mediaUrl);
+            else hls.startLoad();
+          });
           break;
         }
         case 'recover-media': {
@@ -235,15 +264,8 @@ export function PlayerShell({
           break;
         }
         case 'switch-source': {
-          // 覆盖播放开始后的场景：起播失败走 setError 遮罩；
-          // 播放中失败走回调弹换源面板（父级未提供回调时同样 setError）
           const message = `${describeHlsError(data.type, data.details)}：${decision.reason}`;
-          if (playbackStartedRef.current) {
-            showHint(message);
-            propsRef.current.onRequestSwitchSource?.(decision.reason);
-          } else {
-            setError(`视频加载失败，${message}，请尝试其他视频源`);
-          }
+          setError(`视频加载失败，${message}，请尝试其他视频源`);
           break;
         }
       }
@@ -257,7 +279,9 @@ export function PlayerShell({
     playbackStartedRef.current = false;
     videoErrorRetryUsedRef.current = false;
     restoredRef.current = false;
+    nativeResumeRef.current = 0;
     lastPrefetchEnsureRef.current = 0;
+    recoveryRef.current?.dispose();
     recoveryRef.current = new PlaybackRecovery();
     // 换集时清掉上一集的预取窗口，避免带宽被旧集占用
     getVideoPrefetcher().stop();
@@ -313,12 +337,21 @@ export function PlayerShell({
       },
     });
     artRef.current = art;
-    art.on('video:loadedmetadata', () => {
+    art.on('video:loadedmetadata', async () => {
       // ArtPlayer 运行时支持 title 选项（类型定义未覆盖），用于界面标题展示
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (art as any).title = propsRef.current.title;
       } catch { /* 忽略 */ }
+      if (!hlsRef.current && !restoredRef.current) {
+        const sourceAtLoad = currentMediaUrlRef.current;
+        restoredRef.current = true;
+        try {
+          const saved = nativeResumeRef.current || await propsRef.current.getRestorePosition?.() || 0;
+          if (artRef.current === art && currentMediaUrlRef.current === sourceAtLoad &&
+            saved > 0 && saved < art.video.duration - 2) art.video.currentTime = saved;
+        } catch { /* 仍从片头播放 */ }
+      }
     });
 
     art.on('video:playing', () => {
@@ -330,6 +363,20 @@ export function PlayerShell({
     });
     art.on('video:error', () => {
       mediaHealthyRef.current = false;
+      if (!hlsRef.current) {
+        const mediaUrl = currentMediaUrlRef.current;
+        if (!art.video.error || art.video.error.code === 1) return;
+        if (/^https?:\/\//i.test(mediaUrl) && !videoErrorRetryUsedRef.current) {
+          videoErrorRetryUsedRef.current = true;
+          nativeResumeRef.current = art.video.currentTime || 0;
+          restoredRef.current = false;
+          showHint('直连失败，改用代理重试...');
+          setupHls(art.video, `/api/proxy?url=${encodeURIComponent(mediaUrl)}`, false);
+        } else {
+          setError('视频播放失败，请尝试其他视频源');
+        }
+        return;
+      }
       // 起播阶段的 video 元素级错误（MSE/解码偶发失败）：重建一次播放链路自愈，
       // 而不是直接钉死错误遮罩——重建后视频轨重新 append，黑屏有声即可解除
       if (!playbackStartedRef.current && !videoErrorRetryUsedRef.current) {
@@ -519,17 +566,17 @@ export function PlayerShell({
         <div
           className="absolute inset-0 bg-black pointer-events-none"
           style={{
-            backgroundImage: `url(${brandPath}/poster.svg)`,
+            backgroundImage: usableCover ? undefined : `url(${brandPath}/poster.svg)`,
             backgroundSize: 'contain',
             backgroundPosition: 'center',
             backgroundRepeat: 'no-repeat',
           }}
         >
-          {cover && <div className="watch-poster-art" aria-hidden="true">
-            <SmartImage url={cover} mode={imageMode} customProxy={imageProxy} alt=""
+          {usableCover && <div className="watch-poster-art" aria-hidden="true">
+            <SmartImage url={usableCover} mode={imageMode} customProxy={imageProxy} alt=""
               loading="eager" className="watch-poster-backdrop" />
-            <SmartImage url={cover} mode={imageMode} customProxy={imageProxy} alt=""
-              loading="eager" className="watch-poster-front" />
+            <SmartImage url={usableCover} mode={imageMode} customProxy={imageProxy} alt=""
+              loading="eager" className="watch-poster-front" onExhausted={() => setFailedCover(usableCover)} />
           </div>}
           <button type="button" aria-label="播放" className="watch-play-trigger"
             onClick={() => { artRef.current?.play()?.catch(() => {}); }}>
@@ -538,8 +585,9 @@ export function PlayerShell({
         </div>
       )}
       {error && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/80">
-          <p className="text-danger text-sm">{error}</p>
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black/80">
+          <p role="alert" className="text-danger text-sm">{error}</p>
+          {onRequestSwitchSource && <button className="btn-ghost" onClick={() => onRequestSwitchSource(error)}>换源</button>}
           <button className="btn-ghost text-xs" onClick={() => location.reload()}>
             重新加载
           </button>

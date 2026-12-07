@@ -1,5 +1,6 @@
-import type { DoubanItem } from './types';
-import { fetchUpstream, getCache, setCache } from './fetch-utils';
+import type { DoubanItem, HotListResponse } from './types';
+import { fetchUpstream } from './fetch-utils';
+import movieSnapshot from './movie-weekly-snapshot.json';
 
 /**
  * 影视热榜聚合（经 60s API，免 key，https://github.com/vikiboss/60s）。
@@ -45,6 +46,7 @@ const DOUBAN_WEEKLY_CATEGORY: Partial<Record<HotListId, string>> = {
 // —— 60s API 原始结构（只取用到的字段） ——
 
 interface DoubanWeeklyRaw {
+  rank?: number;
   id?: number | string;
   title?: string;
   rating?: number;
@@ -69,6 +71,7 @@ export function doubanWeeklyToItem(raw: DoubanWeeklyRaw, isTv: boolean): DoubanI
   const cover = raw.cover || raw.cover_proxy;
   if (!raw.id || !raw.title || !cover) return undefined;
   return {
+    ...(Number.isInteger(raw.rank) && raw.rank! > 0 ? { rank: raw.rank } : {}),
     id: String(raw.id),
     title: raw.title,
     cover,
@@ -94,7 +97,7 @@ function assertArray<T>(value: unknown, what: string): T[] {
   return value as T[];
 }
 
-async function fetchJson(path: string): Promise<unknown> {
+async function fetchItems(path: string, parse: (raw: SixtyResponse<unknown>) => DoubanItem[]): Promise<DoubanItem[]> {
   const primary = apiBase();
   // 主实例失败（限流/宕机/网络不通）时回退官方实例；两者相同则只试一次
   const bases = primary === FALLBACK_BASE ? [primary] : [primary, FALLBACK_BASE];
@@ -103,11 +106,13 @@ async function fetchJson(path: string): Promise<unknown> {
   for (const base of bases) {
     try {
       const res = await fetchUpstream(`${base}${path}`, {
-        timeoutMs: 8000,
+        timeoutMs: 3500,
         headers: { 'User-Agent': UA, Accept: 'application/json' },
       });
       if (!res.ok) throw new Error(`60s API 响应异常 (${res.status})`);
-      return await res.json();
+      const items = parse(await res.json() as SixtyResponse<unknown>);
+      if (items.length === 0) throw new Error('榜单数据为空');
+      return items;
     } catch (err) {
       lastError = err;
     }
@@ -115,29 +120,39 @@ async function fetchJson(path: string): Promise<unknown> {
   throw lastError instanceof Error ? lastError : new Error('60s API 请求失败');
 }
 
-export async function fetchHotList(id: HotListId): Promise<DoubanItem[]> {
-  const cacheKey = `hot-list:${id}`;
-  const cached = getCache<DoubanItem[]>(cacheKey);
-  if (cached) return cached;
-
-  let items: DoubanItem[];
-
+async function fetchFreshItems(id: HotListId) {
   const category = DOUBAN_WEEKLY_CATEGORY[id];
   if (category) {
-    const raw = (await fetchJson(`/v2/douban/weekly/${category}`)) as SixtyResponse<DoubanWeeklyRaw[]>;
     const isTv = id !== 'douban_movie_weekly';
-    items = assertArray<DoubanWeeklyRaw>(raw.data, '豆瓣周榜')
+    return fetchItems(`/v2/douban/weekly/${category}`, raw => assertArray<DoubanWeeklyRaw>(raw.data, '豆瓣周榜')
       .map((entry) => doubanWeeklyToItem(entry, isTv))
-      .filter((item): item is DoubanItem => item !== undefined);
-  } else {
-    const raw = (await fetchJson('/v2/baidu/teleplay')) as SixtyResponse<BaiduTeleplayRaw[]>;
-    items = assertArray<BaiduTeleplayRaw>(raw.data, '百度热播剧榜')
-      .map((entry, i) => baiduTeleplayToItem(entry, i))
-      .filter((item): item is DoubanItem => item !== undefined);
+      .filter((item): item is DoubanItem => item !== undefined));
   }
+  return fetchItems('/v2/baidu/teleplay', raw => assertArray<BaiduTeleplayRaw>(raw.data, '百度热播剧榜')
+    .map((entry, i) => baiduTeleplayToItem(entry, i)).filter((item): item is DoubanItem => item !== undefined));
+}
 
-  if (items.length === 0) throw new Error('榜单数据为空');
+// Bounded by the six allowlisted chart IDs. Concurrent homepage/watch requests share one refresh.
+const cache = new Map<HotListId, { until: number; data: HotListResponse }>();
+const inflight = new Map<HotListId, Promise<HotListResponse>>();
+const chinaDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' });
 
-  setCache(cacheKey, items, CACHE_TTL);
-  return items;
+export async function fetchHotList(id: HotListId): Promise<HotListResponse> {
+  const previous = cache.get(id);
+  if (previous && previous.until > Date.now()) return previous.data;
+  const pending = inflight.get(id);
+  if (pending) return pending;
+  const refresh = fetchFreshItems(id).then(items => {
+    const data = { items, capturedOn: chinaDate.format(new Date()) };
+    cache.set(id, { data, until: Date.now() + CACHE_TTL });
+    return data;
+  }).catch((error: unknown) => {
+    const snapshot = previous?.data ?? (id === 'douban_movie_weekly' ? movieSnapshot : undefined);
+    if (!snapshot) throw error;
+    const data = { ...snapshot, snapshot: true };
+    cache.set(id, { data, until: Date.now() + 60_000 });
+    return data;
+  }).finally(() => inflight.delete(id));
+  inflight.set(id, refresh);
+  return refresh;
 }

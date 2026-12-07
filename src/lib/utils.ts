@@ -72,6 +72,7 @@ export function buildImageCandidates(
   mode: 'direct' | 'proxy' | 'custom',
   customTemplate: string
 ): string[] {
+  if (url && /^\/weekly-posters\/[0-9]+\.webp$/.test(url)) return [url];
   const built = buildImageUrl(url, mode, customTemplate);
   if (!built || !url) return [];
   if (mode === 'custom') return [built];

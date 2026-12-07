@@ -15,8 +15,7 @@ export async function GET(req: Request) {
   }
 
   try {
-    const items = await fetchHotList(id);
-    return NextResponse.json({ items });
+    return NextResponse.json(await fetchHotList(id), { headers: { 'Cache-Control': 'private, no-cache' } });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : '榜单获取失败' },

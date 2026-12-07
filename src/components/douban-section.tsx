@@ -11,6 +11,7 @@ import { DoubanCard } from './video-card';
 import { Icon } from './icon';
 import { useAuth } from './auth';
 import { useSettingsReady } from './settings-ready';
+import { useHotList, weeklyThumbnail } from '@/lib/use-hot-list';
 
 const MOVIE_TAGS = ['热门', '最新', '经典', '豆瓣高分', '冷门佳片', '华语', '欧美', '韩国', '日本', '动画'];
 const TV_TAGS = ['热门', '美剧', '英剧', '韩剧', '日剧', '国产剧', '港剧', '日本动画', '综艺', '纪录片'];
@@ -168,17 +169,15 @@ function HotListView({ onPick, onContinue }: RecommendProps) {
     if (window.location.hash === '#movie-weekly') section.current?.scrollIntoView({ block: 'start' });
   }, []);
 
-  const query = useQuery({
-    queryKey: ['hot-list', listId],
-    staleTime: 10 * 60_000,
-    queryFn: ({ signal }) => api.hotList(listId, signal),
-  });
+  const query = useHotList(listId);
 
   const items = query.data?.items ?? [];
 
   return (
     <section ref={section} id="movie-weekly" style={{ scrollMarginTop: 72 }} aria-label="影视榜单推荐" className="cinema-weekly-ranking">
-      <RecommendHeading title={listId === 'douban_movie_weekly' ? '本周电影榜' : HOT_LISTS.find((l) => l.id === listId)?.label || '影视热榜'} subtitle="榜单推荐" onContinue={onContinue} onRefresh={() => void query.refetch()} refreshing={query.isFetching} />
+      <RecommendHeading title={listId === 'douban_movie_weekly' ? '本周电影榜' : HOT_LISTS.find((l) => l.id === listId)?.label || '影视热榜'}
+        subtitle={query.data?.capturedOn && (query.data.snapshot || query.isError) ? query.data.capturedOn + ' 快照' : '榜单推荐'}
+        onContinue={onContinue} onRefresh={() => void query.refetch()} refreshing={query.isFetching} />
       <div className="cinema-filter-row cinema-ranking-filters" role="group" aria-label="选择榜单">
         {HOT_LISTS.map((l) => (
           <ChipButton key={l.id} active={listId === l.id} onClick={() => setListId(l.id)}>
@@ -187,7 +186,7 @@ function HotListView({ onPick, onContinue }: RecommendProps) {
         ))}
       </div>
 
-      {query.isError ? (
+      {query.isError && !items.length ? (
         <p className="text-center text-sm text-faint py-8">榜单加载失败，可点击刷新榜单重试或切换分类</p>
       ) : query.isLoading ? (
         <GridSkeleton />
@@ -196,7 +195,8 @@ function HotListView({ onPick, onContinue }: RecommendProps) {
       ) : (
         <div className="cinema-recommend-grid">
           {items.map((item, index) => (
-            <TrackedRecommendation key={item.id} item={item} onPick={onPick} source="hot-list" rank={index + 1} />
+            <TrackedRecommendation key={item.id} item={query.data?.snapshot ? { ...item, cover: weeklyThumbnail(item) || item.cover } : item}
+              onPick={onPick} source="hot-list" rank={item.rank ?? index + 1} />
           ))}
         </div>
       )}
