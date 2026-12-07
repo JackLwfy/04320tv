@@ -70,7 +70,8 @@
   .watch-list > h2 { font-size: 22px; }
   .watch-cards { grid-template-columns: 1fr; }
 }
-.watch-play-trigger { pointer-events: auto; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(50px, 5vw, 72px); aspect-ratio: 1; border: 1px solid #fffc; border-radius: 50%; color: white; background: #15120fcc; }
+/* Keep the central play target above the native video layer (z-index 10). */
+.watch-play-trigger { z-index: 20; pointer-events: auto; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(50px, 5vw, 72px); aspect-ratio: 1; border: 1px solid #fffc; border-radius: 50%; color: white; background: #15120fcc; }
 .watch-play-trigger svg { width: 36%; }
 .watch-placeholder { display: none; }
 @media (min-width: 1024px) {
