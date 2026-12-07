@@ -86,7 +86,22 @@
   .watch-actions button { white-space: nowrap; }
   .watch-player .art-video-player { --art-control-icon-size: 30px; --art-padding: 6px; }
 }
-@media (max-width: 420px) {
-  .watch-player .art-control-screenshot { display: none; }
+@media (max-width: 480px) {
+  /* Artplayer injects its control styles after the page stylesheet. */
+  .watch-player .art-control-screenshot, .watch-player .art-control-fullscreenWeb { display: none !important; }
 }
 .watch-player:has(.art-loading-show) .watch-play-trigger { opacity: 0; }
+@media (max-width: 420px) {
+  .watch-mast { position: relative; padding-right: 64px; }
+  .watch-search { position: absolute; right: 16px; width: 40px; height: 38px; background: #201f1e; }
+  .watch-search input { position: absolute; inset: 0; width: 100%; padding: 0; cursor: text; color: transparent; }
+  .watch-search input::placeholder { color: transparent; }
+  .watch-search button { margin-left: auto; pointer-events: none; padding: 8px; }
+  .watch-search:focus-within { width: calc(100% - 32px); z-index: 2; }
+  .watch-search:focus-within input { padding: 0 44px 0 16px; color: var(--ink); }
+  .watch-search:focus-within input::placeholder { color: var(--quiet); }
+  .watch-search:focus-within button { position: relative; pointer-events: auto; }
+  .watch-player .art-control-pip { display: none !important; }
+  .watch-saved { position: static; }
+  .watch-saved > div { left: 16px; right: 16px; width: auto; }
+}
