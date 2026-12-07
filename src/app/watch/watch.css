@@ -53,7 +53,6 @@
 @media (min-width: 1024px) {
   .watch-layout.with-rail { grid-template-columns: minmax(0, 2.2fr) minmax(285px, 1fr); }
   .watch-episodes, .watch-related:not(.below) { grid-column: 2; grid-row: 1; }
-  .watch-related:not(.below) .watch-cards { grid-template-columns: 1fr; }
   .watch-issue, .watch-related.below { grid-column: 1/-1; }
 }
 @media (max-width: 650px) {
@@ -73,11 +72,6 @@
 /* Keep the central play target above the native video layer (z-index 10). */
 .watch-play-trigger { z-index: 20; pointer-events: auto; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: grid; place-items: center; width: clamp(50px, 5vw, 72px); aspect-ratio: 1; border: 1px solid #fffc; border-radius: 50%; color: white; background: #15120fcc; }
 .watch-play-trigger svg { width: 36%; }
-.watch-placeholder { display: none; }
-@media (min-width: 1024px) {
-  .watch-placeholder { display: grid; gap: 10px; }
-  .watch-placeholder i { display: block; height: clamp(70px, 6vw, 98px); border-radius: 9px; border: 1px solid #272522; background: #1a1918; }
-}
 .watch-poster-art { position: absolute; inset: 0; overflow: hidden; }
 .watch-poster-backdrop, .watch-poster-front { position: absolute; inset: 0; width: 100%; height: 100%; }
 .watch-poster-backdrop { object-fit: cover; transform: scale(1.12); filter: blur(28px) brightness(.44) saturate(.8); }
@@ -105,4 +99,34 @@
   .watch-player .art-control-pip { display: none !important; }
   .watch-saved { position: static; }
   .watch-saved > div { left: 16px; right: 16px; width: auto; }
+}
+.watch-weekly { min-width: 0; background: #1b1a19; border: 1px solid var(--line); border-radius: 10px; padding: 0 clamp(12px, 1.2vw, 20px); }
+.watch-weekly header { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; }
+.watch-weekly h2 { border-left: 3px solid var(--copper); padding-left: 9px; font: 600 23px/1.1 Georgia, 'Songti SC', SimSun, serif; }
+.watch-weekly header a { display: inline-flex; align-items: center; min-height: 44px; gap: 4px; color: var(--copper); font-size: 13px; }
+.watch-weekly ol { list-style: none; padding: 0; margin: 0; }
+.watch-weekly li { border-top: 1px solid var(--line); }
+.watch-rank-row { display: grid; grid-template-columns: 2ch clamp(48px, 5.8vw, 82px) minmax(0,1fr) auto; min-height: 66px; align-items: center; gap: clamp(7px, 1vw, 16px); padding: 8px 3px; border-radius: 4px; transition: background-color 150ms; }
+.watch-rank-number { font: italic 600 21px/1 Georgia, serif; color: var(--quiet); }
+.watch-weekly li:nth-child(-n+3) .watch-rank-number, .watch-rank-score b { color: var(--copper); }
+.watch-rank-thumb { aspect-ratio: 1.32; background: #302d2a; overflow: hidden; border-radius: 4px; }
+.watch-rank-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: center 32%; }
+.watch-rank-title { position: relative; padding-right: 12px; font-weight: 600; overflow-wrap: anywhere; line-height: 1.35; }
+.watch-rank-title i { position: absolute; margin-left: 3px; opacity: 0; font-style: normal; transition: opacity 150ms; }
+.watch-rank-title small { display: block; color: var(--copper); font-weight: 400; }
+.watch-rank-score { white-space: nowrap; font-size: 14px; font-variant-numeric: tabular-nums; }
+.watch-rank-status { padding-block: 20px; color: var(--quiet); }
+.watch-weekly header a span { transition: transform 150ms; }
+.watch-rank-row:focus-visible, .watch-rank-row:active { background: #302924; }
+.watch-rank-row:focus-visible .watch-rank-title { color: var(--copper); }
+.watch-rank-row:focus-visible i { opacity: 1; }
+@media (hover: hover) and (pointer: fine) {
+  .watch-rank-row:hover { background: #302924; }
+  .watch-rank-row:hover .watch-rank-title { color: var(--copper); }
+  .watch-rank-row:hover i { opacity: 1; }
+  .watch-weekly header a:hover { text-decoration: underline; }
+  .watch-weekly header a:hover span { transform: translateX(2px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .watch-rank-row, .watch-rank-title i, .watch-weekly header a span { transition: none; }
 }

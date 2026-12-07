@@ -33,6 +33,7 @@ import { cn, buildWatchUrl } from '@/lib/utils';
 import { useWatchDiscovery, type WatchCard } from '@/lib/watch-discovery';
 import { SmartImage } from '@/components/smart-image';
 import { siteSettings } from '@/lib/site-settings';
+import { WeeklyMovieChart } from './weekly-movie-chart';
 import './watch.css';
 
 /**
@@ -81,10 +82,9 @@ function WatchContent() {
 
   const info = detailQuery.data?.videoInfo;
   const series = episodes.length > 1 || /(?:电视剧|连续剧|国产剧|港剧|台剧|日剧|韩剧|美剧|英剧|海外剧|欧美剧|香港剧|台湾剧|韩国剧|日本剧|泰国剧)/.test(info?.typeName || '');
-  const { related, companions, issueDate, relatedPending } = useWatchDiscovery({
-    sourceKey, vodId, info, issue: searchParams.get('issue'), enabled: verified && Boolean(source),
+  const { companions, issueDate } = useWatchDiscovery({
+    sourceKey, vodId, issue: searchParams.get('issue'), enabled: verified && Boolean(source),
   });
-  const waitingForCards = relatedPending && !detailQuery.isError;
   const savedKey = JSON.stringify([sourceKey, vodId || directUrl]);
   const saved = store.savedFilms.some((item) => item.key === savedKey);
 
@@ -225,7 +225,7 @@ function WatchContent() {
           </form>
         </div>
       </header>
-      <main className={cn('watch-layout', (series || related.length > 0 || waitingForCards) && 'with-rail')}>
+      <main className={cn('watch-layout', (series || siteSettings.recommendationsEnabled) && 'with-rail')}>
         <div className="watch-feature">
           <div className="watch-player">
             {currentUrl ? (
@@ -348,12 +348,7 @@ function WatchContent() {
             </p>
           </aside>)}
           {companions.length > 0 && <CardList title="本期还推荐" cards={companions} className="watch-issue" />}
-          {waitingForCards && !series && related.length === 0 && (
-            <div className="watch-related watch-placeholder" aria-label="正在加载相关推荐" aria-busy="true">
-              <i /><i /><i />
-            </div>
-          )}
-          {related.length > 0 && <CardList title="相关推荐" cards={related} className={series ? 'watch-related below' : 'watch-related'} />}
+          {siteSettings.recommendationsEnabled && <WeeklyMovieChart currentTitle={videoTitle} below={series} />}
       </main>
 
       {switchOpen && (

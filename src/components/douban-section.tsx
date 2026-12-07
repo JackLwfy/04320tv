@@ -162,16 +162,22 @@ const HOT_LISTS = [
 /** 影视热榜（60s API）：豆瓣五个周榜 + 百度热播剧，chips 切换 */
 function HotListView({ onPick, onContinue }: RecommendProps) {
   const [listId, setListId] = useState(HOT_LISTS[0].id);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The home page can mount after the browser's initial hash navigation.
+    if (window.location.hash === '#movie-weekly') section.current?.scrollIntoView({ block: 'start' });
+  }, []);
 
   const query = useQuery({
     queryKey: ['hot-list', listId],
+    staleTime: 10 * 60_000,
     queryFn: ({ signal }) => api.hotList(listId, signal),
   });
 
   const items = query.data?.items ?? [];
 
   return (
-    <section aria-label="影视榜单推荐" className="cinema-weekly-ranking">
+    <section ref={section} id="movie-weekly" style={{ scrollMarginTop: 72 }} aria-label="影视榜单推荐" className="cinema-weekly-ranking">
       <RecommendHeading title={listId === 'douban_movie_weekly' ? '本周电影榜' : HOT_LISTS.find((l) => l.id === listId)?.label || '影视热榜'} subtitle="榜单推荐" onContinue={onContinue} onRefresh={() => void query.refetch()} refreshing={query.isFetching} />
       <div className="cinema-filter-row cinema-ranking-filters" role="group" aria-label="选择榜单">
         {HOT_LISTS.map((l) => (
