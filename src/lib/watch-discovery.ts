@@ -45,7 +45,7 @@ export function useWatchDiscovery({ sourceKey, vodId, info, issue, enabled }: Wa
   const publication = useQuery({
     queryKey: ['watch-issue', issueParams.toString()],
     queryFn: ({ signal }) => load<{ issueDate: string | null; companions: WatchCard[] }>('issue', issueParams, signal),
-    enabled: enabled && Boolean(vodId && issue && issuePattern.test(issue)), staleTime: 300_000, retry: false,
+    enabled: enabled && Boolean(vodId && issue && issuePattern.test(issue)), staleTime: 300_000, retry: 1,
   });
   const companions = publication.data?.companions ?? [];
   const shown = new Set(companions.map(card => normalizeTitle(card.title)));

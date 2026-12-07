@@ -41,7 +41,7 @@ function words(value = '') {
 
 function seriesPart(title: string) {
   const head = title.split(/[:：]/)[0].trim();
-  const part = /(?:第?([2-9]\d?|[二三四五六七八九十])[部季]?|\s+(II|III|IV|V))$/i.exec(head);
+  const part = /\d{4}$/.test(head) ? null : /(?:第?([1-9]\d?|[一二三四五六七八九十])[部季]?|\s+(II|III|IV|V))$/i.exec(head);
   const word = part?.[1] || part?.[2]?.toUpperCase() || '';
   const names: Record<string, number> = { 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, II: 2, III: 3, IV: 4, V: 5 };
   return { stem: part ? head.slice(0, part.index).trim() : head, number: Number(word) || names[word] || 1 };
