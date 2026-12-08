@@ -127,6 +127,17 @@
   .watch-issue-date, .watch-meta { display: inline-block; margin: 5px 12px 0 0; }
   .watch-actions button { padding-inline: 10px; }
   .watch-weekly:not(.below) { border-left: 1px solid var(--line); padding-left: clamp(18px, 1.7vw, 28px); }
+  .watch-weekly:not(.below):has(li:nth-child(4)) {
+    align-self: stretch;
+    display: grid;
+    grid-template-rows: max-content 1fr;
+  }
+  .watch-weekly:not(.below) ol { grid-template-rows: max-content; grid-auto-rows: 1fr; }
+  .watch-weekly:not(.below) li:nth-child(n+4) { display: grid; }
+  .watch-weekly:not(.below) li:nth-child(n+4) .watch-rank-row {
+    grid-template-columns: 28px clamp(36px, calc(6vw - 28px), 62px) minmax(0,1fr) auto;
+    align-content: center;
+  }
   .watch-weekly li:nth-child(n+4) { grid-column: 1/-1; border-top: 1px solid var(--line); }
   .watch-weekly li:nth-child(n+4) .watch-rank-row { grid-template-columns: 28px 40px minmax(0,1fr) auto; align-items: center; gap: 12px; padding: 10px 4px; }
   .watch-weekly li:nth-child(n+4) .watch-rank-number { position: static; padding: 0; color: var(--quiet); background: none; }
